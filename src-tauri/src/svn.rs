@@ -6,15 +6,18 @@ pub mod status;
 use crate::command_exec::{new_command, os_str_to_string, run_command, run_command_args};
 use tauri::Emitter;
 use crate::file_browser::normalize_relative_path;
-use crate::models::{ChangeItem, CloneProgressStats, CommitFileRequest, OperationResult, SvnMetadata};
+use crate::models::{BranchInfo, ChangeItem, CloneProgressStats, CommitFileRequest, OperationResult, SvnMetadata};
 use crate::utils::{failed_operation, success_operation};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, OnceLock,
+};
+use std::time::{Duration, Instant, SystemTime};
 
 static SVNIGNORE_CACHE: OnceLock<Mutex<HashMap<String, (Option<SystemTime>, Arc<Vec<String>>)>>> =
     OnceLock::new();
@@ -737,6 +740,50 @@ pub fn svn_remote_cat(url: &str) -> Result<String, String> {
     run_command(["svn", "cat", url])
 }
 
+// ── SVN 分支操作 ──────────────────────────────────────────────────────────
+
+fn svn_args(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_string()).collect()
+}
+
+fn run_svn_text(args: &[&str], timeout: Duration) -> Result<String, String> {
+    cli::run_svn(&svn_args(args), timeout)
+        .map_err(String::from)?
+        .into_result()
+        .map_err(String::from)
+        .map(|output| output.stdout)
+}
+
+pub fn svn_list_branches(path: &str) -> Result<Vec<BranchInfo>, String> {
+    let base_url = run_svn_text(&["info", "--show-item", "relative-url", path], cli::TIMEOUT_READ)?;
+    let base_url = base_url.trim().to_string();
+
+    let mut branches = vec![BranchInfo {
+        name: format!("trunk ({base_url})"),
+        is_current: !base_url.contains("branches"),
+    }];
+
+    // 列分支是尽力而为：仓库没有 branches 目录时只返回 trunk，不算失败
+    let branches_url = format!("{}/../branches", base_url.trim_end_matches("/trunk"));
+    if let Ok(list) = run_svn_text(&["ls", &branches_url], cli::TIMEOUT_READ) {
+        for line in list.lines() {
+            let name = line.trim().trim_end_matches('/');
+            if !name.is_empty() {
+                branches.push(BranchInfo {
+                    is_current: base_url.contains(&format!("branches/{name}")),
+                    name: name.to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(branches)
+}
+
+pub fn svn_switch(path: &str, branch: &str) -> Result<String, String> {
+    run_svn_text(&["switch", branch, path], cli::TIMEOUT_WRITE)
+}
+
 // ── SVN wc.db helpers ─────────────────────────────────────────────────────
 
 fn detect_svn_metadata_from_wc_db(path: &Path) -> Result<SvnMetadata, String> {
@@ -751,6 +798,13 @@ fn detect_svn_metadata_from_wc_db(path: &Path) -> Result<SvnMetadata, String> {
         remote_url,
         revision,
     })
+}
+
+/// 只读本地 wc.db，不联网也不启动 svn 进程，供操作成功后的 revision 回写使用。
+pub fn svn_local_revision(path: &str) -> Option<String> {
+    let wc_db_path = find_svn_wc_db(Path::new(path))?;
+    let connection = Connection::open(wc_db_path).ok()?;
+    svn_wc_revision(&connection).ok().flatten()
 }
 
 fn find_svn_wc_db(path: &Path) -> Option<PathBuf> {
@@ -1540,8 +1594,14 @@ pub fn parse_svn_update_output(output: &str) -> SvnUpdateSummary {
 
 // ── SVN Checkout Helpers ────────────────────────────────────────────────────
 
+/// 进度轮询的检查间隔：取消时最多多等这么久
+const POLL_TICK: Duration = Duration::from_millis(250);
+const POLL_INITIAL_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_POLL_INTERVAL: Duration = Duration::from_secs(15);
+/// 单次目录扫描的目录项上限：超出后退化为近似值，避免超大工作副本被反复全量遍历
+const DIR_SCAN_ENTRY_BUDGET: usize = 50_000;
+
 fn run_single_update(app: &tauri::AppHandle, path: &str) -> (bool, String) {
-    use std::sync::atomic::{AtomicBool, Ordering};
     let resolved = crate::command_exec::resolve_program("svn");
     let args: Vec<String> = vec![
         "update".into(), "--accept".into(), "postpone".into(), "--non-interactive".into(),
@@ -1577,21 +1637,29 @@ fn run_single_update(app: &tauri::AppHandle, path: &str) -> (bool, String) {
         output
     });
 
-    // Poll directory size every second
+    // 采样而非每秒全量扫描：全量 dir_size 在大仓库上会持续制造磁盘 I/O，
+    // 采样间隔逐次翻倍（上限 MAX_POLL_INTERVAL），取消时最多多等 POLL_TICK。
     let path_owned = path.to_string();
     let app_poll = app.clone();
     let running = std::sync::Arc::new(AtomicBool::new(true));
     let running_clone = running.clone();
     let poller = std::thread::spawn(move || {
         let mut last_size: u64 = 0;
+        let mut interval = POLL_INITIAL_INTERVAL;
+        let mut next_scan = Instant::now() + interval;
         while running_clone.load(Ordering::Relaxed) {
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(POLL_TICK);
+            if Instant::now() < next_scan {
+                continue;
+            }
             let size_bytes = dir_size(&path_owned);
             let size_mb = size_bytes as f64 / (1024.0 * 1024.0);
             let speed_kbps = if size_bytes > last_size { (size_bytes - last_size) as f64 / 1024.0 } else { 0.0 };
             last_size = size_bytes;
             let stats = CloneProgressStats { files: 0, size_mb: Some(size_mb), speed_kbps: if speed_kbps > 0.0 { Some(speed_kbps) } else { None } };
             let _ = app_poll.emit("clone-progress-stats", &stats);
+            interval = (interval * 2).min(MAX_POLL_INTERVAL);
+            next_scan = Instant::now() + interval;
         }
     });
 
@@ -1626,6 +1694,14 @@ fn build_checkout_result(success: bool, full_output: &str, path: &str) -> Operat
 
 /// Recursively count total file sizes in a directory (excludes .svn metadata).
 fn dir_size(path: &str) -> u64 {
+    let mut budget = DIR_SCAN_ENTRY_BUDGET;
+    dir_size_with_budget(path, &mut budget)
+}
+
+fn dir_size_with_budget(path: &str, budget: &mut usize) -> u64 {
+    if *budget == 0 {
+        return 0;
+    }
     let mut total: u64 = 0;
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.flatten() {
@@ -1633,14 +1709,43 @@ fn dir_size(path: &str) -> u64 {
             if p.file_name().map_or(false, |n| n == ".svn") {
                 continue;
             }
+            if *budget == 0 {
+                break;
+            }
+            *budget -= 1;
             if p.is_dir() {
-                total += dir_size(&p.to_string_lossy());
+                total += dir_size_with_budget(&p.to_string_lossy(), budget);
             } else if let Ok(meta) = p.metadata() {
                 total += meta.len();
             }
         }
     }
     total
+}
+
+/// 建立 `.svn` 元数据（`--depth empty`），成功后仓库可立即出现在列表中。
+/// 不做全量检出 —— 文件由后续 update 拉取。
+pub fn svn_checkout_depth_empty(
+    url: &str,
+    path: &str,
+    ignore_externals: bool,
+) -> Result<(), String> {
+    let mut args = vec![
+        "checkout".to_string(),
+        "--depth".to_string(),
+        "empty".to_string(),
+    ];
+    if ignore_externals {
+        args.push("--ignore-externals".to_string());
+    }
+    args.push(url.to_string());
+    args.push(path.to_string());
+
+    cli::run_svn(&args, cli::TIMEOUT_WRITE)
+        .map_err(String::from)?
+        .into_result()
+        .map_err(String::from)
+        .map(|_| ())
 }
 
 pub fn svn_checkout_streaming(
@@ -1653,20 +1758,9 @@ pub fn svn_checkout_streaming(
     // Skip if .svn already exists (e.g., pre-created by clone_repository for early DB insert)
     let svn_dir = std::path::Path::new(path).join(".svn");
     if !svn_dir.exists() {
-    let _ = app.emit("clone-progress-line", "── Step 1: 创建 .svn 元数据 ──");
-    let mut co_args: Vec<String> = vec!["checkout".into(), "--depth".into(), "empty".into()];
-    if ignore_externals {
-        co_args.push("--ignore-externals".into());
-    }
-    co_args.push(url.to_string());
-    co_args.push(path.to_string());
+        let _ = app.emit("clone-progress-line", "── Step 1: 创建 .svn 元数据 ──");
 
-    match crate::command_exec::run_command_args("svn", &co_args) {
-        Ok(_) => {
-            // .svn metadata created — notify frontend so repo appears in list immediately
-            let _ = app.emit("clone-repo-ready", path.to_string());
-        }
-        Err(error) => {
+        if let Err(error) = svn_checkout_depth_empty(url, path, ignore_externals) {
             let missing_svn_cli = is_missing_svn_cli_error(&error);
             return OperationResult {
                 operation: "checkout".to_string(),
@@ -1678,8 +1772,10 @@ pub fn svn_checkout_streaming(
                 missing_svn_cli,
             };
         }
-    };
-    } // end if !svn_dir.exists()
+
+        // .svn metadata created — notify frontend so repo appears in list immediately
+        let _ = app.emit("clone-repo-ready", path.to_string());
+    }
 
     // Step 2: single-threaded svn update with real-time size polling
     let _ = app.emit("clone-progress-line", "── Step 2: 拉取仓库文件 ──");

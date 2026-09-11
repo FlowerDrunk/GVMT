@@ -182,7 +182,15 @@ export function CommandBar({
   async function handleSvnCleanup() {
     if (!selectedRepository) return;
     setIsCleaningUp(true);
-    try { onOperationResult(await svnCleanup(selectedRepository.id)); } finally { setIsCleaningUp(false); }
+    try {
+      onOperationResult(await svnCleanup(selectedRepository.id));
+    } catch (error) {
+      // 异常没有 OperationResult，构造一条走统一的失败上报
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "cleanup", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    } finally {
+      setIsCleaningUp(false);
+    }
   }
 
   async function handleOpenExplorer() {

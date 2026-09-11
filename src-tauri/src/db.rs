@@ -1,5 +1,6 @@
 use crate::models::{CommitHook, CommitHookInput, OperationLog, QualityScript, QualityScriptInput, Repository};
 use rusqlite::{params, Connection, OptionalExtension};
+use std::sync::OnceLock;
 use std::{env, fs, path::PathBuf};
 use tauri::Manager;
 
@@ -32,11 +33,20 @@ pub fn database_path_fallback() -> PathBuf {
     PathBuf::from("gvmt.sqlite")
 }
 
+/// 已完成建表与路径规范化的数据库文件。每进程对同一个库只做一次，
+/// 后续 open_database 只打开连接 —— 建表 DDL 与全表扫描在每次命令调用里都是纯开销。
+static INITIALIZED_DATABASE: OnceLock<PathBuf> = OnceLock::new();
+
 pub fn open_database(app: &tauri::AppHandle) -> Result<Connection, String> {
     let db_path = database_path(app)?;
-    let connection = Connection::open(db_path).map_err(|error| error.to_string())?;
-    initialize_database(&connection)?;
-    normalize_repository_paths(&connection)?;
+    let connection = Connection::open(&db_path).map_err(|error| error.to_string())?;
+
+    if INITIALIZED_DATABASE.get() != Some(&db_path) {
+        initialize_database(&connection)?;
+        normalize_repository_paths(&connection)?;
+        let _ = INITIALIZED_DATABASE.set(db_path);
+    }
+
     Ok(connection)
 }
 

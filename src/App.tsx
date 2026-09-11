@@ -109,6 +109,16 @@ function AppContent() {
 
   const operationHistory = useOperationHistory(repo.selectedRepository?.id);
 
+  const [failureDetail, setFailureDetail] = useState<DetailSource | null>(null);
+  const [failureDetailOpen, setFailureDetailOpen] = useState(false);
+  const showOperationFailure = useCallback((results: OperationResult[]) => {
+    const failed = results.find((r) => !r.success && r.operation !== "push");
+    if (failed) {
+      setFailureDetail({ kind: "result", result: failed });
+      setFailureDetailOpen(true);
+    }
+  }, []);
+
   const statusHook = useRepositoryStatus({
     selectedRepository: repo.selectedRepository,
     autoRefresh: settings.autoRefresh,
@@ -116,6 +126,7 @@ function AppContent() {
     setStatus,
     setIsLoading,
     t,
+    onOperationFailure: showOperationFailure,
   });
 
   const changedFiles = statusHook.repositoryStatus?.changes ?? [];
@@ -150,37 +161,22 @@ function AppContent() {
     setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }));
   }
 
-  const [failureDetail, setFailureDetail] = useState<DetailSource | null>(null);
-  const [failureDetailOpen, setFailureDetailOpen] = useState(false);
-  function showOperationFailure(results: OperationResult[]) {
-    const failed = results.find((r) => !r.success && r.operation !== "push");
-    if (failed) {
-      setFailureDetail({ kind: "result", result: failed });
-      setFailureDetailOpen(true);
-    }
-  }
+  const handleOperationResult = useCallback((result: OperationResult) => {
+    statusHook.setOperationResults([result]);
+    operationHistory.addEntry([result]);
+    setStatus(result.summary);
+    showOperationFailure([result]);
+  }, [statusHook.setOperationResults, operationHistory.addEntry, setStatus, showOperationFailure]);
 
-  // 监听 operationResults 变化，对非 commit 操作（如 update）弹出失败提示
-  const prevResultsRef = useRef(0);
-  useEffect(() => {
-    const current = statusHook.operationResults.length;
-    if (current > prevResultsRef.current && current > 0) {
-      prevResultsRef.current = current;
-      const results = statusHook.operationResults;
-      const failed = results.find((r) => !r.success && r.operation !== "push" && r.operation !== "commit");
-      if (failed) {
-        setFailureDetail({ kind: "result", result: failed });
-        setFailureDetailOpen(true);
-      }
-    } else if (current === 0) {
-      prevResultsRef.current = 0;
-    }
-  }, [statusHook.operationResults]);
+  const setIgnoreOperationResults = useCallback((results: OperationResult[]) => {
+    statusHook.setOperationResults(results);
+    showOperationFailure(results);
+  }, [statusHook.setOperationResults, showOperationFailure]);
 
   const ignore = useIgnoreRules({
     selectedRepository: repo.selectedRepository,
     loadRepositoryStatus: statusHook.loadRepositoryStatus,
-    setOperationResults: statusHook.setOperationResults,
+    setOperationResults: setIgnoreOperationResults,
     onCloseContextMenu: ignoreContextMenu.close,
     setStatus,
     t,
@@ -293,6 +289,7 @@ function AppContent() {
         else showToast(t("status.commitSuccessToast"), "success");
       }
       setCommitResults(results);
+      showOperationFailure(results);
       setCommitCompleted(true);
       // Auto-close after showing results briefly
       setTimeout(() => {
@@ -312,52 +309,55 @@ function AppContent() {
     }
   }
 
-  async function handleStageAll() {
+  const handleStageAll = useCallback(async () => {
     if (!repo.selectedRepository) return;
     try {
       setIsLoading(true);
       const result = await stageAllFiles(repo.selectedRepository.id);
       statusHook.setOperationResults([result]);
       setStatus(result.summary);
+      showOperationFailure([result]);
       await statusHook.loadRepositoryStatus(true);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [repo.selectedRepository, statusHook.setOperationResults, statusHook.loadRepositoryStatus, setStatus, setIsLoading, showOperationFailure]);
 
-  async function handleUnstageAll() {
+  const handleUnstageAll = useCallback(async () => {
     if (!repo.selectedRepository) return;
     try {
       setIsLoading(true);
       const result = await unstageAllFiles(repo.selectedRepository.id);
       statusHook.setOperationResults([result]);
       setStatus(result.summary);
+      showOperationFailure([result]);
       await statusHook.loadRepositoryStatus(true);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [repo.selectedRepository, statusHook.setOperationResults, statusHook.loadRepositoryStatus, setStatus, setIsLoading, showOperationFailure]);
 
-  async function handleUnstageFile(path: string) {
+  const handleUnstageFile = useCallback(async (path: string) => {
     if (!repo.selectedRepository) return;
     try {
       const result = await unstageFile(repo.selectedRepository.id, path);
       statusHook.setOperationResults([result]);
       setStatus(result.summary);
+      showOperationFailure([result]);
       await statusHook.loadRepositoryStatus(true);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     }
-  }
+  }, [repo.selectedRepository, statusHook.setOperationResults, statusHook.loadRepositoryStatus, setStatus, showOperationFailure]);
 
-  function handleCommitStaged() {
+  const handleCommitStaged = useCallback(() => {
     if (!repo.selectedRepository) return;
     commit.setIsCommitDialogOpen(true);
-  }
+  }, [repo.selectedRepository, commit.setIsCommitDialogOpen]);
 
   async function handleStartupContext() {
     try {
@@ -451,7 +451,7 @@ function AppContent() {
   ) => {
     event.preventDefault();
     ignoreContextMenu.open({ path, vcsType, status }, event.clientX, event.clientY);
-  }, [ignoreContextMenu]);
+  }, [ignoreContextMenu.open]);
 
   function handleOpenDiffFromContextMenu(path: string, vcsType: VcsType, status?: ChangeStatus) {
     const file = changedFiles.find((f) => f.path === path && f.vcsType === vcsType);
@@ -487,22 +487,22 @@ function AppContent() {
     if (entry) {
       void fileTree.handleExpandFileEntry(entry);
     }
-  }, [fileEntryMap, fileTree]);
+  }, [fileEntryMap, fileTree.handleExpandFileEntry]);
   const handleFileTreeOpen = useCallback((path: string) => {
     const entry = fileEntryMap.get(path);
     if (entry) {
       void fileTree.handleSelectFileEntry(entry);
     }
-  }, [fileEntryMap, fileTree]);
+  }, [fileEntryMap, fileTree.handleSelectFileEntry]);
 
   const handleOpenChangeDiff = useCallback((path: string, ch: { status: ChangeStatus; vcsType: VcsType; staged: boolean }) => {
     void changeTree.handleOpenChangeDiff(path, ch);
-  }, [changeTree]);
+  }, [changeTree.handleOpenChangeDiff]);
 
-  const onStageAllCb = useCallback(() => void handleStageAll(), [repo, statusHook]);
-  const onUnstageAllCb = useCallback(() => void handleUnstageAll(), [repo, statusHook]);
-  const onCommitStagedCb = useCallback(() => handleCommitStaged(), [repo, commit]);
-  const onUnstageFileCb = useCallback((path: string) => void handleUnstageFile(path), [repo, statusHook]);
+  const onStageAllCb = useCallback(() => void handleStageAll(), [handleStageAll]);
+  const onUnstageAllCb = useCallback(() => void handleUnstageAll(), [handleUnstageAll]);
+  const onCommitStagedCb = useCallback(() => handleCommitStaged(), [handleCommitStaged]);
+  const onUnstageFileCb = useCallback((path: string) => void handleUnstageFile(path), [handleUnstageFile]);
 
   useEffect(() => {
     if (!repo.selectedRepository || !visibleSections.files) return;
@@ -724,13 +724,20 @@ function AppContent() {
             updateProgress.registerCleanup(repoId, () => unlisten?.());
             try {
               const result = await forceUpdateRepository(repoId, settings.svnDepth);
-              statusHook.setOperationResults([result]);
-              operationHistory.addEntry([result]);
-              setStatus(result.summary);
-              if (!result.success && result.operation !== "push") {
-                showOperationFailure([result]);
-              }
+              handleOperationResult(result);
               await statusHook.loadRepositoryStatus(true);
+            } catch (error) {
+              // 异常没有 OperationResult，构造一条走统一的失败上报
+              const message = error instanceof Error ? error.message : String(error);
+              handleOperationResult({
+                operation: "update",
+                vcsType: r.vcsType,
+                success: false,
+                summary: message,
+                output: message,
+                warning: message,
+                missingSvnCli: false,
+              });
             } finally {
               updateProgress.finishUpdate(repoId);
             }
@@ -739,14 +746,7 @@ function AppContent() {
           onOpenCommitDialog={() => commit.setIsCommitDialogOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onSwitchBranch={() => setIsBranchSwitcherOpen(true)}
-          onOperationResult={(result) => {
-            statusHook.setOperationResults([result]);
-            operationHistory.addEntry([result]);
-            setStatus(result.summary);
-            if (!result.success && result.operation !== "push") {
-              showOperationFailure([result]);
-            }
-          }}
+          onOperationResult={handleOperationResult}
           onStashChanged={() => statusHook.loadRepositoryStatus(true)}
         />
 
@@ -775,6 +775,7 @@ function AppContent() {
                 updateProgress.finishUpdate(repoId);
                 statusHook.setOperationResults(results);
                 operationHistory.addEntry(results);
+                showOperationFailure(results);
                 statusHook.loadRepositoryStatus(true);
               } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
@@ -1005,9 +1006,7 @@ function AppContent() {
         onIgnoreFile={(path, vcsType) => ignore.handleAddIgnoreRule(path, vcsType)}
         onClose={ignoreContextMenu.close}
         onOperationResult={(result) => {
-          statusHook.setOperationResults([result]);
-          operationHistory.addEntry([result]);
-          setStatus(result.summary);
+          handleOperationResult(result);
           statusHook.loadRepositoryStatus(true);
         }}
       />
@@ -1179,6 +1178,7 @@ function AppContent() {
         repositories={repo.repositories}
         settings={settings}
         onUpdateCompleted={() => statusHook.loadRepositoryStatus(true)}
+        onOperationResult={handleOperationResult}
         t={t}
       />
     </main>

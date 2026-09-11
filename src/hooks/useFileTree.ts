@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   listRepositoryFiles,
   readRepositoryFile,
@@ -19,13 +19,12 @@ interface UseFileTreeOptions {
 export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOptions) {
   const [repositoryFiles, setRepositoryFiles] = useState<RepositoryDirectory | null>(null);
   const [expandedFilePaths, setExpandedFilePaths] = useState<Set<string>>(new Set());
-  const [loadedFilePaths, setLoadedFilePaths] = useState<Set<string>>(new Set());
   const [isFileBrowserLoading, setIsFileBrowserLoading] = useState(false);
   const [selectedFilePreview, setSelectedFilePreview] = useState<RepositoryFilePreview | null>(null);
   const [isFilePreviewLoading, setIsFilePreviewLoading] = useState(false);
   const [isFilePreviewOpen, setIsFilePreviewOpen] = useState(false);
 
-  async function handleLoadRepositoryFiles(relativePath = "") {
+  const handleLoadRepositoryFiles = useCallback(async (relativePath = "") => {
     if (!selectedRepository) {
       setStatus(t("status.selectRepoFirst"));
       return;
@@ -38,7 +37,6 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
       setSelectedFilePreview(null);
       setIsFilePreviewOpen(false);
       setExpandedFilePaths(new Set());
-      setLoadedFilePaths(new Set([nextFiles.path]));
       setStatus(nextFiles.path ? t("status.openedPath", { path: nextFiles.path }) : t("status.openedRepoRoot"));
     } catch (error) {
       setRepositoryFiles(null);
@@ -46,9 +44,9 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
     } finally {
       setIsFileBrowserLoading(false);
     }
-  }
+  }, [selectedRepository, setStatus, t]);
 
-  function toggleFileNode(path: string) {
+  const toggleFileNode = useCallback((path: string) => {
     setExpandedFilePaths((current) => {
       const next = new Set(current);
       if (next.has(path)) {
@@ -58,9 +56,9 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
       }
       return next;
     });
-  }
+  }, []);
 
-  async function handleExpandFileEntry(entry: RepositoryFileEntry) {
+  const handleExpandFileEntry = useCallback(async (entry: RepositoryFileEntry) => {
     if (!selectedRepository || entry.entryType !== "directory") return;
 
     if (expandedFilePaths.has(entry.path)) {
@@ -88,9 +86,9 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
     }
 
     setExpandedFilePaths((current) => new Set(current).add(entry.path));
-  }
+  }, [expandedFilePaths, selectedRepository, setStatus, t, toggleFileNode]);
 
-  async function handleSelectFileEntry(entry: RepositoryFileEntry) {
+  const handleSelectFileEntry = useCallback(async (entry: RepositoryFileEntry) => {
     if (!selectedRepository || entry.entryType !== "file") return;
 
     setSelectedFilePreview(null);
@@ -106,25 +104,23 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
     } finally {
       setIsFilePreviewLoading(false);
     }
-  }
+  }, [selectedRepository, setStatus, t]);
 
-  function reset() {
+  const reset = useCallback(() => {
     setRepositoryFiles(null);
     setSelectedFilePreview(null);
     setIsFilePreviewOpen(false);
     setExpandedFilePaths(new Set());
-    setLoadedFilePaths(new Set());
     setIsFilePreviewLoading(false);
-  }
+  }, []);
 
-  function closeFilePreview() {
+  const closeFilePreview = useCallback(() => {
     setIsFilePreviewOpen(false);
-  }
+  }, []);
 
   return {
     repositoryFiles,
     expandedFilePaths,
-    loadedFilePaths,
     isFileBrowserLoading,
     selectedFilePreview,
     isFilePreviewLoading,
@@ -134,7 +130,6 @@ export function useFileTree({ selectedRepository, setStatus, t }: UseFileTreeOpt
     handleSelectFileEntry,
     closeFilePreview,
     setExpandedFilePaths,
-    setLoadedFilePaths,
     reset,
   };
 }

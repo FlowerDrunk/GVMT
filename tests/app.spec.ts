@@ -131,44 +131,31 @@ test.beforeEach(async ({ page }) => {
                 isBinary: false,
                 warning: null,
               };
-            case "list_quality_checks":
+            case "get_quality_scripts":
               return [
                 {
-                  checkType: "typescriptBuild",
-                  label: "TypeScript build",
-                  command: "npm run build",
-                  available: true,
-                  unavailableReason: null,
-                },
-                {
-                  checkType: "playwrightUi",
-                  label: "Playwright UI 测试",
-                  command: "npm run test:ui",
-                  available: true,
-                  unavailableReason: null,
-                },
-                {
-                  checkType: "cargoCheck",
-                  label: "Rust cargo check",
-                  command: "cargo check",
-                  available: true,
-                  unavailableReason: null,
+                  id: 11,
+                  repositoryId: args.repositoryId,
+                  name: "TypeScript build",
+                  enabled: true,
+                  shell: "cmd",
+                  script: "npm run build",
+                  lastStatus: null,
+                  lastDurationMs: null,
+                  lastOutput: null,
+                  createdAt: "2026-04-30 10:00:00",
+                  updatedAt: "2026-04-30 10:00:00",
                 },
               ];
-            case "run_quality_check":
+            case "run_quality_script":
               return {
-                checkType: args.checkType,
-                label: "TypeScript build",
-                command: "npm run build",
-                status: "success",
+                scriptId: args.id,
                 success: true,
-                startedAt: 1777514400,
-                finishedAt: 1777514402,
-                durationMs: 1200,
-                summary: "TypeScript build 通过，用时 1.2s",
                 output: "vite build ok",
-                warning: null,
+                durationMs: 1200,
               };
+            case "get_commit_hooks":
+              return [];
             case "delete_repository":
               return null;
             case "commit_repository":
@@ -244,17 +231,20 @@ test("workbench layout is clear and commit/delete flows open in dialogs", async 
   await page.getByRole("tab", { name: "评审与质量" }).click();
   await expect(page.getByText("http://svn.example.local/repo/选型管理/HaierSelectionAppDir")).toBeVisible();
   await expect(page.getByText("%E9%80%89%E5%9E%8B")).toHaveCount(0);
-  await expect(page.getByText("本地质量检查", { exact: true })).toBeVisible();
-  const typeScriptCheck = page.locator(".quality-check-item", { hasText: "TypeScript build" });
-  await typeScriptCheck.getByRole("button", { name: "运行" }).click();
-  await expect(typeScriptCheck.getByText("vite build ok")).toBeVisible();
-  await expect(typeScriptCheck.getByText("TypeScript build 通过，用时 1.2s")).toBeVisible();
+  // 质量检查脚本卡片：展开后运行一条脚本，结果回显状态与耗时
+  const qualityCard = page.locator(".review-card").filter({ hasText: "质量检查脚本" });
+  await expect(qualityCard).toBeVisible();
+  await qualityCard.locator(".review-card-title").click();
+  const scriptItem = qualityCard.locator(".quality-script-item", { hasText: "TypeScript build" });
+  await expect(scriptItem).toBeVisible();
+  await scriptItem.getByRole("button", { name: "运行", exact: true }).click();
+  await expect(scriptItem.getByText("通过", { exact: false })).toBeVisible();
+  await expect(scriptItem.getByText("1200ms", { exact: true })).toBeVisible();
 
   await commitButton.click();
   const commitDialog = page.getByRole("dialog", { name: "提交变更" });
   await expect(commitDialog).toBeVisible();
-  await expect(commitDialog.getByText("质量检查")).toBeVisible();
-  await expect(commitDialog.getByText("TypeScript build 通过，用时 1.2s")).toBeVisible();
+  await expect(commitDialog.getByText("提交钩子")).toBeVisible();
   await expect(commitDialog.getByText("选中文件", { exact: true })).toBeVisible();
   await expect(commitDialog.getByPlaceholder("说明这次变更的目的...")).toBeVisible();
   await commitDialog.locator(".modal-actions").getByRole("button", { name: "取消", exact: true }).click();

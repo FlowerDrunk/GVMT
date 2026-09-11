@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { checkRemoteUpdates, updateRepository, type RemoteUpdateStatus, type Repository } from "../../lib/api";
+import { checkRemoteUpdates, updateRepository, type OperationResult, type RemoteUpdateStatus, type Repository } from "../../lib/api";
 import type { AppSettings } from "../../hooks/useSettings";
 import type { Translator } from "../../lib/i18n";
 
@@ -12,10 +12,11 @@ interface UpdateNotificationPanelProps {
   repositories: Repository[];
   settings: AppSettings;
   onUpdateCompleted: () => void;
+  onOperationResult?: (result: OperationResult) => void;
   t: Translator;
 }
 
-export function UpdateNotificationPanel({ repositories, settings, onUpdateCompleted, t }: UpdateNotificationPanelProps) {
+export function UpdateNotificationPanel({ repositories, settings, onUpdateCompleted, onOperationResult, t }: UpdateNotificationPanelProps) {
   const [notifications, setNotifications] = useState<RepoUpdateInfo[]>([]);
   const [isUpdating, setIsUpdating] = useState<Set<number>>(new Set());
   const dismissedRef = useRef<Set<number>>(new Set());
@@ -61,12 +62,29 @@ export function UpdateNotificationPanel({ repositories, settings, onUpdateComple
   async function handleUpdate(repoId: number) {
     setIsUpdating((prev) => new Set(prev).add(repoId));
     try {
-      await updateRepository(repoId);
+      const results = await updateRepository(repoId);
+      const failed = results.find((result) => !result.success);
+      if (failed) {
+        // 保留通知卡片，用户可以直接重试
+        onOperationResult?.(failed);
+        return;
+      }
       dismissedRef.current.add(repoId);
       setNotifications((prev) => prev.filter((n) => n.repository.id !== repoId));
       onUpdateCompleted();
-    } catch {
+    } catch (error) {
       // keep notification so user can retry
+      const message = error instanceof Error ? error.message : String(error);
+      const repository = repositories.find((r) => r.id === repoId);
+      onOperationResult?.({
+        operation: "update",
+        vcsType: repository?.vcsType ?? "unknown",
+        success: false,
+        summary: message,
+        output: message,
+        warning: message,
+        missingSvnCli: false,
+      });
     } finally {
       setIsUpdating((prev) => {
         const next = new Set(prev);

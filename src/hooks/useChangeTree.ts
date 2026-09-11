@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   getRepositoryDiff,
   type ChangeItem,
@@ -21,7 +21,7 @@ export function useChangeTree({ selectedRepository, setStatus, t }: UseChangeTre
   const [isDiffDialogOpen, setIsDiffDialogOpen] = useState(false);
   const [expandedChangePaths, setExpandedChangePaths] = useState<Set<string>>(new Set());
 
-  function selectChange(path: string, change: ChangeTreeNode["change"]) {
+  const selectChange = useCallback((path: string, change: ChangeTreeNode["change"]) => {
     if (!selectedRepository || !change) return;
 
     const nextChange: ChangeItem = {
@@ -31,9 +31,9 @@ export function useChangeTree({ selectedRepository, setStatus, t }: UseChangeTre
       staged: change.staged,
     };
     setSelectedChange(nextChange);
-  }
+  }, [selectedRepository]);
 
-  async function handleOpenChangeDiff(path: string, change: ChangeTreeNode["change"]) {
+  const handleOpenChangeDiff = useCallback(async (path: string, change: ChangeTreeNode["change"]) => {
     if (!selectedRepository || !change) return;
 
     const nextChange: ChangeItem = {
@@ -56,9 +56,9 @@ export function useChangeTree({ selectedRepository, setStatus, t }: UseChangeTre
     } finally {
       setIsDiffLoading(false);
     }
-  }
+  }, [selectedRepository, setStatus, t]);
 
-  function toggleChangeNode(path: string) {
+  const toggleChangeNode = useCallback((path: string) => {
     setExpandedChangePaths((current) => {
       const next = new Set(current);
       if (next.has(path)) {
@@ -68,19 +68,19 @@ export function useChangeTree({ selectedRepository, setStatus, t }: UseChangeTre
       }
       return next;
     });
-  }
+  }, []);
 
-  function reset() {
+  const reset = useCallback(() => {
     setSelectedChange(null);
     setDiffPreview(null);
     setIsDiffLoading(false);
     setIsDiffDialogOpen(false);
     setExpandedChangePaths(new Set());
-  }
+  }, []);
 
-  function closeDiffDialog() {
+  const closeDiffDialog = useCallback(() => {
     setIsDiffDialogOpen(false);
-  }
+  }, []);
 
   return {
     selectedChange,

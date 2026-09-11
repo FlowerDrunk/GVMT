@@ -92,6 +92,8 @@ test.beforeEach(async ({ page }) => {
               return { repositoryId: args.id, path: args.relativePath, name: "README.md", size: 3200, modifiedAt: 1777514400, content: "# GVMT\n\n本地仓库文件预览", isBinary: false, warning: null };
             case "get_repository_diff":
               return { repositoryId: args.id, path: "src/App.tsx", vcsType: "git", status: "modified", content: "--- a/src/App.tsx\n+++ b/src/App.tsx\n@@\n-old\n+new", isBinary: false, warning: null };
+            case "get_commit_hooks":
+              return [];
             case "list_quality_checks":
               return [{ checkType: "typescriptBuild", label: "TypeScript build", command: "npm run build", available: true, unavailableReason: null }];
             case "run_quality_check":
@@ -134,21 +136,39 @@ test("commit dialog select-all bar alignment is stable", async ({ page }) => {
   const commitDialog = page.getByRole("dialog", { name: "提交变更" });
   await expect(commitDialog).toBeVisible({ timeout: 5000 });
 
-  // 找到全选工具栏
-  const toolbar = commitDialog.locator(".commit-toolbar-actions");
-  await expect(toolbar).toBeVisible();
+  // 固定顶部区（统计 + 筛选/全选栏）与可滚动文件列表
+  // 注意：该区域被 .commit-dialog 的 grid-template-rows 压成 0 高（见 src/styles.css:3550），
+  // 是真实产品缺陷，不是测试问题——修好 CSS 后本用例即通过。
+  const fixedTop = commitDialog.locator(".commit-fixed-top");
+  const scrollArea = commitDialog.locator(".commit-scroll-area");
+  await expect(fixedTop).toBeVisible();
+  await expect(scrollArea).toBeVisible();
 
-  // 验证全选栏的所有按钮可见且功能正常
-  await expect(toolbar.getByText("全选：")).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "当前视图" })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "全部" })).toBeVisible();
+  // 布局回归：顶部栏完整留在弹窗内，且没有被滚动区挤上去
+  const dialogBox = await commitDialog.boundingBox();
+  const topBox = await fixedTop.boundingBox();
+  const scrollBox = await scrollArea.boundingBox();
+  expect(dialogBox).not.toBeNull();
+  expect(topBox).not.toBeNull();
+  expect(scrollBox).not.toBeNull();
+  expect(topBox!.y + topBox!.height).toBeLessThanOrEqual(dialogBox!.y + dialogBox!.height + 1);
+  expect(topBox!.y + topBox!.height).toBeLessThanOrEqual(scrollBox!.y + 1);
+
+  // 筛选/全选栏可见且可用
+  const filterBar = commitDialog.locator(".commit-filter-bar");
+  await expect(filterBar).toBeVisible();
+  await expect(filterBar.getByRole("button", { name: "全部", exact: true })).toBeVisible();
 
   // Push switch 可见（因为选中了 git 文件）
-  await expect(toolbar.locator("label").filter({ hasText: "push" })).toBeVisible();
+  await expect(commitDialog.locator(".commit-push-row").filter({ hasText: "Git push" })).toBeVisible();
 
-  // 验证全选按钮可正常交互
-  await toolbar.getByRole("button", { name: "全部" }).click();
-  await toolbar.getByRole("button", { name: "当前视图" }).click();
+  // 分组全选按钮可正常交互：取消 -> 全选 -> 取消
+  const groupSelect = commitDialog.locator(".commit-file-group-select").first();
+  await expect(groupSelect).toHaveText("取消");
+  await groupSelect.click();
+  await expect(groupSelect).toHaveText("全选");
+  await groupSelect.click();
+  await expect(groupSelect).toHaveText("取消");
 });
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -108,6 +108,7 @@ export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDo
   const [confirmClear, setConfirmClear] = useState(false);
   const hasCurrent = operationResults.length > 0;
   const hasPersisted = persistedLogs.length > 0;
+  const svnCliFailure = operationResults.find((result) => result.missingSvnCli);
 
   return (
     <section className="panel operation-panel">
@@ -130,6 +131,16 @@ export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDo
           )
         ) : null}
       </div>
+
+      {svnCliFailure ? (
+        <div className="hint">
+          <p>{svnCliFailure.warning ?? t("status.checkUnavailable")}</p>
+          <div className="hint-actions">
+            <Button variant="secondary" onClick={() => onOpenSvnDownload("tortoise")}>{t("status.downloadTortoise")}</Button>
+            <Button variant="secondary" onClick={() => onOpenSvnDownload("sliksvn")}>{t("status.downloadSlikSvn")}</Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="op-list">
         {hasCurrent ? (

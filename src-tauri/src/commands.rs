@@ -38,6 +38,24 @@ where
         .map_err(|error| format!("后台线程执行失败: {error}"))?
 }
 
+/// 回写失败（取不到 revision 或写库出错）静默跳过，不影响操作本身的结果返回。
+fn persist_svn_revision(
+    connection: &rusqlite::Connection,
+    id: i64,
+    vcs_type: &str,
+    path: &str,
+) {
+    if vcs_type != "svn" && vcs_type != "mixed" {
+        return;
+    }
+    if let Some(revision) = svn::svn_local_revision(path) {
+        let _ = connection.execute(
+            "UPDATE repositories SET branch_or_revision = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+            params![revision, id],
+        );
+    }
+}
+
 // ── Repository CRUD ───────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -155,10 +173,7 @@ pub async fn clone_repository(app: AppHandle, input: CloneRepositoryInput) -> Re
             } else {
                 // Pre-create .svn metadata so the repo appears in the list immediately
                 // (the full checkout is slow but .svn creation is instant)
-                let _ = crate::command_exec::run_command_args("svn", &[
-                    "checkout".into(), "--depth".into(), "empty".into(),
-                    url.clone(), path.clone(),
-                ]);
+                let _ = svn::svn_checkout_depth_empty(&url, &path, ignore_externals);
                 // Detect and insert into DB now — the repo shows in the list while files download
                 if let Ok(detected) = detect_repository_sync(path.clone()) {
                     let connection = db::open_database(&app_ref)?;
@@ -357,16 +372,20 @@ fn detect_repository_sync(path: String) -> Result<DetectedRepository, String> {
         .unwrap_or("repository")
         .to_string();
 
-    let git_root = crate::command_exec::run_command([
-        "git",
-        "-C",
-        &repository_path_string,
-        "rev-parse",
-        "--show-toplevel",
-    ]);
     let svn_metadata = svn::detect_svn_metadata(&repository_path_string, &repository_path);
 
-    let has_git = git_root.is_ok();
+    // 纯 SVN 工作副本跳过 git 探测：rev-parse 会向上找到父仓库，把嵌套的 SVN 目录误判成 mixed。
+    // SVN 1.7+ 只在工作副本根目录放 .svn，所以这里能用目录存在性判断。
+    let is_pure_svn = repository_path.join(".svn").exists() && !repository_path.join(".git").exists();
+    let has_git = !is_pure_svn
+        && crate::command_exec::run_command([
+            "git",
+            "-C",
+            &repository_path_string,
+            "rev-parse",
+            "--show-toplevel",
+        ])
+        .is_ok();
     let has_svn = svn_metadata.is_ok();
     let vcs_type = match (has_git, has_svn) {
         (true, true) => "mixed",
@@ -776,6 +795,10 @@ pub async fn commit_repository(
             return Err("当前选择的文件没有可提交的 Git / SVN 变更".to_string());
         }
 
+        if results.iter().any(|r| r.operation == "commit" && r.vcs_type == "svn" && r.success) {
+            persist_svn_revision(&connection, id, &repository.vcs_type, &repository.path);
+        }
+
         // Execute post-commit hook (after successful commit)
         let commit_success = results.iter().all(|r| r.success);
         if commit_success {
@@ -898,6 +921,10 @@ pub async fn update_repository(app: AppHandle, id: i64, depth: Option<String>) -
                     _ => results,
                 };
             }
+        }
+
+        if results.iter().any(|r| r.operation == "update" && r.vcs_type == "svn" && r.success) {
+            persist_svn_revision(&connection, id, &repository.vcs_type, &repository.path);
         }
 
         Ok(results)
@@ -1609,6 +1636,9 @@ pub async fn svn_update_force(app: AppHandle, id: i64, depth: Option<String>) ->
             svn::try_cleanup_svn_workdir(&repository.path);
             result = svn::svn_update_force(&repository.path, depth.as_deref());
         }
+        if result.success {
+            persist_svn_revision(&connection, id, &repository.vcs_type, &repository.path);
+        }
         Ok(result)
     })
     .await
@@ -1631,6 +1661,9 @@ pub async fn svn_update_force_streaming_cmd(app: AppHandle, id: i64, depth: Opti
         if !result.success && svn::is_svn_locked_error(result.warning.as_deref().unwrap_or("")) {
             svn::try_cleanup_svn_workdir(&repository.path);
             result = svn::svn_update_force_streaming(&app_ref, &repository.path, depth.as_deref());
+        }
+        if result.success {
+            persist_svn_revision(&connection, id, &repository.vcs_type, &repository.path);
         }
         Ok(result)
     })
@@ -1672,36 +1705,7 @@ pub async fn list_branches(app: AppHandle, id: i64) -> Result<Vec<BranchInfo>, S
                     })
                     .collect())
             }
-            "svn" => {
-                let output = crate::command_exec::run_command([
-                    "svn",
-                    "info",
-                    "--show-item",
-                    "relative-url",
-                    &repository.path,
-                ])?;
-                let base_url = output.trim().to_string();
-                let mut branches = vec![BranchInfo {
-                    name: format!("trunk ({base_url})"),
-                    is_current: !base_url.contains("branches"),
-                }];
-                if let Ok(list) = crate::command_exec::run_command([
-                    "svn",
-                    "ls",
-                    &format!("{}/../branches", base_url.trim_end_matches("/trunk")),
-                ]) {
-                    for line in list.lines() {
-                        let name = line.trim().trim_end_matches('/');
-                        if !name.is_empty() {
-                            branches.push(BranchInfo {
-                                is_current: base_url.contains(&format!("branches/{name}")),
-                                name: name.to_string(),
-                            });
-                        }
-                    }
-                }
-                Ok(branches)
-            }
+            "svn" => svn::svn_list_branches(&repository.path),
             _ => Err("当前仓库类型不支持分支操作".to_string()),
         }
     })
@@ -1739,12 +1743,7 @@ pub async fn switch_branch(
                 })
             }
             "svn" => {
-                let output = crate::command_exec::run_command([
-                    "svn",
-                    "switch",
-                    &branch,
-                    &repository.path,
-                ])?;
+                let output = svn::svn_switch(&repository.path, &branch)?;
                 Ok(OpResult {
                     operation: "switch".to_string(),
                     vcs_type: "svn".to_string(),

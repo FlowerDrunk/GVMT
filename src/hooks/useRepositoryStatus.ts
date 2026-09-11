@@ -18,6 +18,7 @@ interface UseRepositoryStatusOptions {
   setStatus: (value: string) => void;
   setIsLoading: (value: boolean) => void;
   t: Translator;
+  onOperationFailure?: (results: OperationResult[]) => void;
 }
 
 export function useRepositoryStatus({
@@ -27,6 +28,7 @@ export function useRepositoryStatus({
   setStatus,
   setIsLoading,
   t,
+  onOperationFailure,
 }: UseRepositoryStatusOptions) {
   const abortRef = useRef(false);
   const inFlightRef = useRef(false);
@@ -101,9 +103,23 @@ export function useRepositoryStatus({
       setOperationResults(results);
       const failed = results.filter((result) => !result.success);
       setStatus(failed.length === 0 ? t("status.updateComplete") : t("status.updateStepsFailed", { count: failed.length }));
+      if (failed.length > 0) onOperationFailure?.(failed);
       await handleLoadRepositoryStatus();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      // 异常没有 OperationResult，构造一条让操作面板与详情弹窗也能看到原因
+      const failure: OperationResult = {
+        operation: "update",
+        vcsType: selectedRepository.vcsType,
+        success: false,
+        summary: message,
+        output: message,
+        warning: message,
+        missingSvnCli: false,
+      };
+      setOperationResults([failure]);
+      onOperationFailure?.([failure]);
+      setStatus(message);
     } finally {
       setIsLoading(false);
     }
