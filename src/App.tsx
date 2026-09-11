@@ -207,7 +207,10 @@ function AppContent() {
     fileTree.reset();
     changeTree.reset();
     commit.resetCommitState();
-    statusHook.setOperationResults([]);
+    // 必须用 reset()：它同时清 repositoryStatus 与 operationResults。
+    // 只清后者会让上一个仓库的变更列表留在界面上，并进入提交框 —— 提交时
+    // 会拿新仓库的 id 配上旧仓库的文件路径。
+    statusHook.reset();
     repo.setRepositoryPendingDelete(null);
     ignore.reset();
     ignoreContextMenu.close();
@@ -1144,7 +1147,7 @@ function AppContent() {
               onClose={() => setExpandedProgressRepo(null)}
               lines={state.lines}
               title={repoName}
-              onCancel={() => { cancelOperation(); updateProgress.finishUpdate(expandedProgressRepo); setExpandedProgressRepo(null); }}
+              onCancel={() => { cancelOperation(expandedProgressRepo); updateProgress.finishUpdate(expandedProgressRepo); setExpandedProgressRepo(null); }}
               progress={state.progress}
               stats={state.stats}
               t={t}

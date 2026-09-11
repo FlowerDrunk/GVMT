@@ -1,3 +1,8 @@
+pub mod cli;
+pub mod error;
+pub mod lock;
+pub mod status;
+
 use crate::command_exec::{new_command, os_str_to_string, run_command, run_command_args};
 use tauri::Emitter;
 use crate::file_browser::normalize_relative_path;
@@ -5,8 +10,14 @@ use crate::models::{ChangeItem, CloneProgressStats, CommitFileRequest, Operation
 use crate::utils::{failed_operation, success_operation};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
+
+static SVNIGNORE_CACHE: OnceLock<Mutex<HashMap<String, (Option<SystemTime>, Arc<Vec<String>>)>>> =
+    OnceLock::new();
 
 pub fn svn_info(path: &str) -> Result<String, String> {
     run_command(["svn", "info", path])
@@ -46,37 +57,43 @@ pub fn parse_svn_info_item(info: &str, label: &str) -> Option<String> {
     })
 }
 
-fn run_svn_status(path: &str) -> Result<String, String> {
-    crate::command_exec::run_command(["svn", "status", path])
-}
-
 pub fn svn_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
-    let output = match run_svn_status(path) {
-        Ok(o) => o,
-        Err(e) if is_svn_locked_error(&e) => {
-            // Auto-recover: try cleanup, then retry status once
+    let entries = match status::fetch_status_entries(path) {
+        Ok(entries) => entries,
+        Err(error) if error.is_locked() => {
+            // 锁冲突时清理一次再试。绝不重建工作副本 —— 成因是并发，不是元数据损坏。
             let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
-            run_svn_status(path)?
+            status::fetch_status_entries(path).map_err(String::from)?
         }
-        Err(e) => return Err(e),
+        Err(error) => return Err(error.into()),
     };
+
     let patterns = load_svnignore_patterns(path);
-    Ok(output
-        .lines()
-        .filter_map(|line| parse_svn_status_line(line, path))
-        .filter(|change| {
-            // 过滤 .svnignore 文件本身
-            if change.path == ".svnignore" {
-                return false;
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| {
+            let status = status::status_kind(&entry.item);
+            // normal / ignored / external 之类不是变更
+            if status == "unknown" || entry.path == ".svnignore" {
+                return None;
             }
-            // 过滤 SVN 冲突产生的辅助文件 (.mine, .rXXXX)
-            if is_svn_conflict_artifact(&change.path) {
-                return false;
+            // SVN 冲突产生的辅助文件 (.mine, .rXXXX)
+            if is_svn_conflict_artifact(&entry.path) {
+                return None;
             }
-            // 过滤匹配 .svnignore 规则的文件（冲突文件始终显示）
-            change.status == "conflicted" || !is_ignored_by_svnignore(&change.path, &patterns)
+            // 匹配 .svnignore 规则的文件（冲突文件始终显示）
+            if status != "conflicted" && is_ignored_by_svnignore(&entry.path, &patterns) {
+                return None;
+            }
+            Some(ChangeItem {
+                path: entry.path,
+                status: status.to_string(),
+                vcs_type: "svn".to_string(),
+                staged: false,
+                is_dir: entry.is_dir,
+            })
         })
-        .collect::<Vec<_>>())
+        .collect())
 }
 
 /// SVN 冲突产生的辅助文件：.mine（本地版本）和 .rXXXX（指定版本）
@@ -97,17 +114,39 @@ fn is_svn_conflict_artifact(path: &str) -> bool {
 }
 
 /// 从仓库根目录加载 .svnignore 中的忽略模式
-fn load_svnignore_patterns(root_path: &str) -> Vec<String> {
+/// `.svnignore` 解析结果缓存，键为仓库根路径，值为 (文件 mtime, 模式列表)。
+///
+/// 状态检查每 12 秒跑一次，旧实现每次都要重新读盘并重新解析一遍模式。
+/// 以 mtime 作为失效条件：文件一改，下一次调用自然重读。
+fn load_svnignore_patterns(root_path: &str) -> Arc<Vec<String>> {
     let svnignore = Path::new(root_path).join(".svnignore");
-    if !svnignore.exists() {
-        return Vec::new();
+    let modified = std::fs::metadata(&svnignore)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok());
+
+    let cache = SVNIGNORE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cached = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    if let Some((cached_modified, patterns)) = cached.get(root_path) {
+        if *cached_modified == modified {
+            return Arc::clone(patterns);
+        }
     }
-    std::fs::read_to_string(&svnignore)
-        .unwrap_or_default()
-        .lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
+
+    // 文件不存在时 read_to_string 失败，unwrap_or_default 得到空模式表
+    let patterns: Arc<Vec<String>> = Arc::new(
+        std::fs::read_to_string(&svnignore)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect(),
+    );
+
+    cached.insert(root_path.to_string(), (modified, Arc::clone(&patterns)));
+    patterns
 }
 
 /// 检查文件路径是否匹配 .svnignore 中的任何模式
@@ -200,37 +239,6 @@ fn simple_wildcard_match(text: &str, pattern: &str) -> bool {
     pi == p.len()
 }
 
-pub fn parse_svn_status_line(line: &str, root_path: &str) -> Option<ChangeItem> {
-    let status_code = line.chars().next()?;
-    if line.trim().is_empty() {
-        return None;
-    }
-    // SVN status 第一列只能是这些有效状态码，其他字符（如 "Summary of conflicts:" 首字符 'S'）是汇总行，应过滤
-    if !matches!(status_code, 'A' | 'C' | 'D' | 'M' | 'R' | '?' | '!' | '~' | 'I' | 'X' | 'E' | 'L' | ' ') {
-        return None;
-    }
-    // SVN status 行固定为 8 字符头部 + 路径；第 8 列（index 7）必须是空格分隔符，否则不是文件条目
-    if line.as_bytes().get(7) != Some(&b' ') {
-        return None;
-    }
-
-    let path = status_path_after_svn_status(line);
-    if path.is_empty() {
-        return None;
-    }
-
-    let rel = repository_relative_change_path(path, root_path);
-    let abs = format!("{}/{}", root_path.trim_end_matches('/').trim_end_matches('\\'), rel);
-
-    Some(ChangeItem {
-        path: rel,
-        status: svn_status_kind(status_code).to_string(),
-        vcs_type: "svn".to_string(),
-        staged: false,
-        is_dir: std::path::Path::new(&abs).is_dir(),
-    })
-}
-
 pub fn status_path_after_svn_status(line: &str) -> &str {
     // SVN status line format: <1-char status><6-char columns><space><path>
     // The status columns are always 8 chars wide total, so path starts at position 8
@@ -281,20 +289,20 @@ pub fn svn_commit_result(
         Err(error) => return failed_operation("commit", "svn", error, false),
     };
 
+    // 先把所有待添加的路径解析出来，再批量交给 svn add。
+    // 旧实现是"每个未版本化文件一次 svn add"：N 个文件就是 N 次进程启动。
+    let mut add_paths = Vec::new();
     for file in files.iter().filter(|file| file.status == "untracked") {
         match svn_absolute_path(root_path, &file.path) {
-            Ok(path) => {
-                let args = vec!["add".to_string(), path];
-                if let Err(error) = run_command_args("svn", &args) {
-                    return failed_operation(
-                        "commit",
-                        "svn",
-                        svn_failure_warning("add", &error),
-                        false,
-                    );
-                }
-            }
+            Ok(path) => add_paths.push(path),
             Err(error) => return failed_operation("commit", "svn", error, false),
+        }
+    }
+    for chunk in chunk_arguments(add_paths) {
+        let mut args = vec!["add".to_string()];
+        args.extend(chunk);
+        if let Err(error) = run_command_args("svn", &args) {
+            return failed_operation("commit", "svn", svn_failure_warning("add", &error), false);
         }
     }
 
@@ -341,18 +349,18 @@ pub fn svn_commit_result(
     }
 }
 
-/// Recreate .svn working copy metadata when missing or broken.
-/// Returns Ok(true) if recreated, Ok(false) if already healthy, Err on failure.
-pub fn recreate_svn_workdir(path: &str, remote_url: &str) -> Result<bool, String> {
+/// 重建工作副本元数据。仅在 `.svn` 确实不存在时执行，
+/// 且只应由用户显式触发的命令调用。
+///
+/// 返回 `Ok(true)` 表示执行了重建，`Ok(false)` 表示元数据已存在、未做任何事。
+///
+/// 旧实现在 cleanup 失败时删掉 `.svn` 再重新 checkout，而 cleanup 会因为
+/// 另一个 svn 进程持锁而失败 —— 于是健康的工作副本也可能在每次 update 时
+/// 被全量重拉。这里把"修复"与"重建"分开：元数据在就绝不碰它。
+pub fn rebuild_svn_workdir(path: &str, remote_url: &str) -> Result<bool, String> {
     let svn_dir = std::path::Path::new(path).join(".svn");
     if svn_dir.exists() {
-        // Always run cleanup first — it's idempotent and the only reliable way to clear locks
-        // (svn info can succeed even on a locked working copy)
-        if run_command_args("svn", &["cleanup".into(), path.to_string()]).is_ok() {
-            return Ok(false); // cleanup succeeded, working copy is healthy
-        }
-        // Cleanup failed — remove broken .svn
-        try_cleanup_svn_workdir(path);
+        return Ok(false);
     }
     // Checkout --depth empty to create .svn metadata only (fast, no file download)
     crate::command_exec::run_command_args(
@@ -391,13 +399,14 @@ pub fn svn_update_result(path: &str, depth: Option<&str>) -> OperationResult {
                 _ => output.clone(),
             };
             let restore_count = restore_output.as_ref().map_or(0, |r| r.lines().count());
-            let already_up_to_date = output.contains("At revision");
-            let msg = match (summary.total, restore_count, already_up_to_date) {
-                (0, 0, true) => "SVN 已是最新".to_string(),
-                (0, 0, false) => "SVN 更新完成".to_string(),
-                (u, 0, _) => format!("SVN 更新完成（{} 项）", u),
-                (0, r, _) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
-                (u, r, _) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
+            // 不再依赖 `output.contains("At revision")`：那是英文文案，中文 locale
+            // 下恒为 false，"已是最新"这一支永远不会命中。与其给出无法验证的结论，
+            // 不如统一表述为"无变化"。
+            let msg = match (summary.total, restore_count) {
+                (0, 0) => "SVN 更新完成（工作副本无变化）".to_string(),
+                (u, 0) => format!("SVN 更新完成（{} 项）", u),
+                (0, r) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
+                (u, r) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
             };
             OperationResult {
                 operation: "update".to_string(),
@@ -486,13 +495,12 @@ pub fn svn_update_streaming(
             _ => full_output.clone(),
         };
         let restore_count = restore_output.as_ref().map_or(0, |r| r.lines().count());
-        let already_up_to_date = full_output.contains("At revision");
-        let msg = match (summary.total, restore_count, already_up_to_date) {
-            (0, 0, true) => "SVN 已是最新".to_string(),
-            (0, 0, false) => "SVN 更新完成".to_string(),
-            (u, 0, _) => format!("SVN 更新完成（{} 项）", u),
-            (0, r, _) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
-            (u, r, _) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
+        // 同 svn_update_result：不依赖英文文案判断"已是最新"
+        let msg = match (summary.total, restore_count) {
+            (0, 0) => "SVN 更新完成（工作副本无变化）".to_string(),
+            (u, 0) => format!("SVN 更新完成（{} 项）", u),
+            (0, r) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
+            (u, r) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
         };
         OperationResult {
             operation: "update".to_string(),
@@ -520,7 +528,36 @@ pub fn svn_update_streaming(
     }
 }
 
-pub fn svn_absolute_path(root_path: &str, relative_path: &str) -> Result<String, String> {
+/// 按命令行长度上限把路径切成若干批。
+///
+/// svn 接受多个目标，一次传多个能把 N 次进程启动压成少数几次；但不能无限拼，
+/// Windows 的命令行上限约 32767 字节，超了会直接启动失败。
+/// 路径一律经 `Command::args` 传递（不经过 shell），因此无需考虑引号与转义，
+/// 也不必像 `--targets` 文件那样担心读取方的编码 —— 中文路径对它完全透明。
+fn chunk_arguments(paths: Vec<String>) -> Vec<Vec<String>> {
+    const MAX_BYTES: usize = 24_000;
+
+    let mut chunks: Vec<Vec<String>> = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let mut current_bytes = 0usize;
+
+    for path in paths {
+        // +1 为参数之间的分隔符
+        let cost = path.len() + 1;
+        if !current.is_empty() && current_bytes + cost > MAX_BYTES {
+            chunks.push(std::mem::take(&mut current));
+            current_bytes = 0;
+        }
+        current_bytes += cost;
+        current.push(path);
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn svn_absolute_path(root_path: &str, relative_path: &str) -> Result<String, String> {
     let relative = normalize_relative_path(relative_path)?;
     let joined = Path::new(root_path).join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
     Ok(os_str_to_string(joined.as_os_str()))
@@ -531,6 +568,8 @@ pub fn is_missing_svn_cli_error(error: &str) -> bool {
     normalized.contains("the system cannot find the file specified")
         || normalized.contains("program not found")
         || normalized.contains("找不到")
+        // cli::svn_exe() 与 spawn 失败的文案用的是"未找到"
+        || normalized.contains("未找到")
         || normalized.contains("os error 2")
         || normalized.contains("no such file or directory")
 }
@@ -897,21 +936,22 @@ pub fn svn_cleanup_streaming(app: &tauri::AppHandle, path: &str) -> OperationRes
     let stderr_handle = child.stderr.take().map(|p| spawn_pipe_reader(app.clone(), p));
 
     let output = stdout_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-    let _stderr_output = stderr_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
+    let stderr_output = stderr_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
 
     let status = child.wait().unwrap_or_default();
     crate::command_exec::clear_running_pid();
 
-    // Drain stderr
-    if let Some(mut stderr) = child.stderr.take() {
-        let _ = stderr.read_to_string(&mut String::new());
-    }
-
     if status.success() {
         success_operation("cleanup", "svn", "SVN cleanup 完成", output)
     } else {
-        try_cleanup_svn_workdir(path);
-        success_operation("cleanup", "svn", "SVN cleanup 无法修复工作副本，已删除损坏的 .svn 元数据，请点击更新重新拉取", output)
+        // 旧实现在这里删掉 .svn 后仍然返回 success，用户看到"已修复"，
+        // 实际工作副本元数据已被清空，只能全量重新拉取。
+        let detail = if stderr_output.trim().is_empty() {
+            output.trim().to_string()
+        } else {
+            stderr_output.trim().to_string()
+        };
+        failed_operation("cleanup", "svn", format!("SVN cleanup 失败：{detail}"), false)
     }
 }
 
@@ -974,10 +1014,18 @@ fn svn_restore_missing(root_path: &str) -> Result<String, String> {
     if missing.is_empty() {
         return Ok(String::new());
     }
-    let mut combined = String::new();
+    // 先把缺失路径全部解析出来，再分批 revert。
+    // 旧实现是"每个缺失文件一次 svn revert"，而这一步在每次 update 前都会跑。
+    let mut absolute_paths = Vec::with_capacity(missing.len());
     for rel_path in &missing {
-        let abs_path = svn_absolute_path(root_path, rel_path)?;
-        let output = run_command_args("svn", &["revert".into(), abs_path])?;
+        absolute_paths.push(svn_absolute_path(root_path, rel_path)?);
+    }
+
+    let mut combined = String::new();
+    for chunk in chunk_arguments(absolute_paths) {
+        let mut args = vec!["revert".to_string()];
+        args.extend(chunk);
+        let output = run_command_args("svn", &args)?;
         if !combined.is_empty() {
             combined.push('\n');
         }
@@ -1106,13 +1154,13 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
             combined.push_str("[Update]\n");
             combined.push_str(&out);
             let summary = parse_svn_update_output(&out);
-            let already_up_to_date = out.contains("At revision");
+            // 不再用 `out.contains("At revision")` 判断"已是最新"：那是英文文案，
+            // 中文 locale 下恒为 false。更重要的是，强制更新此前已执行过
+            // revert -R 与 cleanup，所以"没有文件变化"并不代表什么都没发生。
             let msg = if summary.total > 0 {
                 format!("SVN 强制更新完成（更新 {} 项）", summary.total)
-            } else if already_up_to_date {
-                "SVN 已是最新".to_string()
             } else {
-                "SVN 强制更新完成".to_string()
+                "SVN 强制更新完成（工作副本无文件变化，本地改动已按强制更新语义还原）".to_string()
             };
             success_operation("update", "svn", &msg, combined)
         }
@@ -1204,13 +1252,13 @@ pub fn svn_update_force_streaming(
             combined.push_str(label);
             combined.push_str(&out);
             let summary = parse_svn_update_output(&out);
-            let already_up_to_date = out.contains("At revision");
+            // 不再用 `out.contains("At revision")` 判断"已是最新"：那是英文文案，
+            // 中文 locale 下恒为 false。更重要的是，强制更新此前已执行过
+            // revert -R 与 cleanup，所以"没有文件变化"并不代表什么都没发生。
             let msg = if summary.total > 0 {
                 format!("SVN 强制更新完成（更新 {} 项）", summary.total)
-            } else if already_up_to_date {
-                "SVN 已是最新".to_string()
             } else {
-                "SVN 强制更新完成".to_string()
+                "SVN 强制更新完成（工作副本无文件变化，本地改动已按强制更新语义还原）".to_string()
             };
             OperationResult {
                 operation: "update".to_string(),
@@ -1246,8 +1294,22 @@ pub fn is_svn_out_of_date_error(error: &str) -> bool {
 }
 
 /// Run `svn update` to bring the working copy up to date before retrying commit.
+/// 提交前因 out-of-date 触发的自动更新。
+///
+/// 必须带 `--non-interactive` 与 `--accept postpone`：否则遇到冲突时 svn 会停下
+/// 等待交互输入，而 stdin 已被置空，结果只会是一个难以理解的失败；
+/// `--accept postpone` 则保证工作副本不会停在半交互状态让随后的提交误报。
 fn svn_update_for_commit(root_path: &str) -> Result<String, String> {
-    run_command(["svn", "update", root_path])
+    run_command_args(
+        "svn",
+        &[
+            "update".into(),
+            "--accept".into(),
+            "postpone".into(),
+            "--non-interactive".into(),
+            root_path.to_string(),
+        ],
+    )
 }
 
 /// Check if the error is a tree conflict or empty directory issue
@@ -1625,15 +1687,51 @@ pub fn svn_checkout_streaming(
     return build_checkout_result(success, &output, path);
 }
 
-pub fn try_cleanup_svn_workdir(path: &str) {
+/// 尝试用 `svn cleanup` 修复工作副本，返回是否成功。
+///
+/// 刻意不删除 `.svn`。旧实现在 cleanup 失败时直接 `remove_dir_all(".svn")`，
+/// 但 cleanup 失败绝大多数与元数据损坏无关：另一个 svn 进程持锁、网络断开、
+/// svn.exe 不可用、认证失败都会让它失败。删掉元数据把一次瞬时冲突升级成
+/// "必须全量重新 checkout"，用户侧看到的就是工作副本凭空失效。
+pub fn try_cleanup_svn_workdir(path: &str) -> bool {
     let svn_dir = std::path::Path::new(path).join(".svn");
-    if !svn_dir.exists() { return; }
-    // Try svn cleanup first — if it succeeds, the workdir is healthy
-    if crate::command_exec::run_command_args("svn", &["cleanup".into(), path.to_string()]).is_ok() {
-        return;
+    if !svn_dir.exists() {
+        return false;
     }
-    // cleanup failed — remove stale SQLite WAL/SHM + the broken .svn directory
-    let _ = std::fs::remove_file(svn_dir.join("wc.db-wal"));
-    let _ = std::fs::remove_file(svn_dir.join("wc.db-shm"));
-    let _ = std::fs::remove_dir_all(&svn_dir);
+    run_command_args("svn", &["cleanup".into(), path.to_string()]).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chunk_arguments;
+
+    #[test]
+    fn keeps_short_lists_in_one_chunk() {
+        let paths = vec!["a.txt".to_string(), "b.txt".to_string()];
+        assert_eq!(chunk_arguments(paths).len(), 1);
+    }
+
+    #[test]
+    fn splits_when_exceeding_command_line_budget() {
+        // 每条约 10KB，24KB 预算下一次只装得下 2 条
+        let paths = vec!["x".repeat(10_000); 5];
+        let sizes: Vec<usize> = chunk_arguments(paths).iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![2, 2, 1]);
+    }
+
+    #[test]
+    fn never_drops_or_reorders_paths() {
+        // 中文路径按字节计长，且单条就可能超预算 —— 不能被丢弃
+        let paths = vec!["中文 路径/文件.txt".repeat(2_000); 3];
+        let flattened: Vec<String> = chunk_arguments(paths.clone())
+            .into_iter()
+            .flatten()
+            .collect();
+        assert_eq!(flattened, paths);
+    }
+
+    #[test]
+    fn empty_input_yields_no_chunks() {
+        assert!(chunk_arguments(Vec::new()).is_empty());
+    }
 }

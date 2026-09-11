@@ -19,4 +19,8 @@ serde_json = "1"
 base64 = "0.22"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+wait-timeout = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+quick-xml = "0.37"
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Security", "Win32_System_Console"] }

@@ -5,6 +5,7 @@ pub mod file_browser;
 pub mod gh;
 pub mod git;
 pub mod ignore;
+pub mod logging;
 pub mod models;
 pub mod startup;
 pub mod svn;
@@ -18,6 +19,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            logging::init(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::add_ignore_rule,
             commands::add_repository,

@@ -118,6 +118,9 @@ pub struct RepositoryStatus {
     pub repository_id: i64,
     pub vcs_type: String,
     pub clean: bool,
+    /// 该工作副本上已有其它 svn 操作持锁，本轮检测被跳过。
+    /// 其余字段不代表当前状态，前端应保持上一次的结果不动。
+    pub busy: bool,
     pub warning: Option<String>,
     pub missing_svn_cli: bool,
     pub summary: RepositoryStatusSummary,

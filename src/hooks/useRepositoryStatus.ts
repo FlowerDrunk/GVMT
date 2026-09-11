@@ -29,6 +29,7 @@ export function useRepositoryStatus({
   t,
 }: UseRepositoryStatusOptions) {
   const abortRef = useRef(false);
+  const inFlightRef = useRef(false);
   const syncKeysRef = useRef<(changes: ChangeItem[]) => void>(() => {});
   const [repositoryStatus, setRepositoryStatus] = useState<RepositoryStatus | null>(null);
   const [operationResults, setOperationResults] = useState<OperationResult[]>([]);
@@ -40,18 +41,30 @@ export function useRepositoryStatus({
         return;
       }
 
+      // 单飞：只约束静默轮询。上一次还没回来就不要再发 ——
+      // 大工作副本上一次全量 status 可能超过刷新间隔，放任叠加会让
+      // 请求互相超车、后到的旧响应覆盖新响应。
+      if (silent && inFlightRef.current) return;
+      if (silent) inFlightRef.current = true;
+
       if (!silent) setIsLoading(true);
       try {
         const nextStatus = await getRepositoryStatus(selectedRepository.id);
         if (abortRef.current) return;
+        // 后端在已有 svn 操作持锁时会跳过本轮检测并回 busy，
+        // 此时保留上一次结果，避免变更列表被空数据抹掉。
+        if (nextStatus.busy) return;
         setRepositoryStatus(nextStatus);
         syncKeysRef.current(nextStatus.changes);
         if (!silent) setStatus(nextStatus.clean ? t("status.clean") : t("status.changesDetected", { count: nextStatus.summary.total }));
       } catch (error) {
         if (abortRef.current) return;
-        setRepositoryStatus(null);
+        // 失败时保留上一次结果。状态检测失败（工作副本被占用、svn.exe 缺失、
+        // 网络中断）不等于变更消失；旧实现直接置 null，会让变更列表凭空清空，
+        // 而静默轮询下连原因都不显示。
         if (!silent) setStatus(error instanceof Error ? error.message : String(error));
       } finally {
+        if (silent) inFlightRef.current = false;
         if (!silent) setIsLoading(false);
       }
     },
@@ -116,6 +129,9 @@ export function useRepositoryStatus({
     }
 
     const refreshTimer = window.setInterval(() => {
+      // 窗口不可见时不轮询：大工作副本一次全量 status 要数秒，
+      // 在后台跑只是白占着工作副本锁。
+      if (document.hidden) return;
       void loadRepositoryStatus(true);
     }, refreshIntervalMs);
 

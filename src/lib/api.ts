@@ -52,6 +52,8 @@ export interface RepositoryStatus {
   repositoryId: number;
   vcsType: VcsType;
   clean: boolean;
+  /** 该工作副本上已有其它 svn 操作持锁，本轮检测被跳过；应保留上一次结果不动 */
+  busy: boolean;
   warning: string | null;
   missingSvnCli: boolean;
   summary: RepositoryStatusSummary;
@@ -227,8 +229,8 @@ export async function openInExplorer(path: string): Promise<void> {
   return invoke<void>("open_in_explorer", { path });
 }
 
-export async function cancelOperation(): Promise<void> {
-  return invoke<void>("cancel_operation");
+export async function cancelOperation(repositoryId?: number): Promise<void> {
+  return invoke<void>("cancel_operation", { repositoryId });
 }
 
 export interface UpdateRepositoryInfoInput {

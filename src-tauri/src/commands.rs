@@ -10,12 +10,21 @@ use crate::models::{
     CommitHook, CommitRequest, DetectedRepository, DiffRequest, IgnoreRules,
     OperationResult as OpResult, QualityScript, QualityScriptInput, QualityScriptResult,
     Repository, RepositoryDiff, RepositoryDirectory, RepositoryFilePreview, RepositoryStatus,
+    RepositoryStatusSummary,
     SaveCommitHooksRequest, StartupContext, TestHookResult, UpdateGitignoreRequest, WindowsContextMenuStatus,
 };
 use tauri::{AppHandle, Emitter};
 #[tauri::command]
-pub async fn cancel_operation() -> Result<(), String> {
-    crate::command_exec::kill_running_process();
+pub async fn cancel_operation(repository_id: Option<i64>) -> Result<(), String> {
+    let killed = match repository_id {
+        Some(id) => svn::lock::kill_repository_process(id),
+        None => svn::lock::kill_all_repository_processes(),
+    };
+    if !killed {
+        // 兼容：旧的流式实现仍登记在全局单槽里，按仓库查不到时回退到它。
+        // 流式路径改用 run_svn_cancellable 后即可移除。
+        crate::command_exec::kill_running_process();
+    }
     Ok(())
 }
 
@@ -556,6 +565,30 @@ pub async fn get_repository_status(app: AppHandle, id: i64) -> Result<Repository
         let repository = db::find_repository_by_id(&connection, id)?
             .ok_or_else(|| "未找到需要检测状态的仓库".to_string())?;
 
+        // 只读检测同样要走工作副本锁：SVN 的工作副本是单写者模型，
+        // 与写操作并发会读到中间态甚至拿到 E155004。
+        // 拿不到锁说明已有操作在跑，直接跳过本轮而非排队 ——
+        // 排队会让一次长更新结束后依次补跑几十次全量扫描。
+        let _wc_lock = if matches!(repository.vcs_type.as_str(), "svn" | "mixed") {
+            match svn::lock::try_lock_work_copy(&repository.path) {
+                Some(guard) => Some(guard),
+                None => {
+                    return Ok(RepositoryStatus {
+                        repository_id: repository.id,
+                        vcs_type: repository.vcs_type.clone(),
+                        clean: false,
+                        busy: true,
+                        warning: None,
+                        missing_svn_cli: false,
+                        summary: RepositoryStatusSummary::default(),
+                        changes: Vec::new(),
+                    })
+                }
+            }
+        } else {
+            None
+        };
+
         let mut warning = None;
         let mut missing_svn_cli = false;
         let mut changes = Vec::new();
@@ -589,6 +622,7 @@ pub async fn get_repository_status(app: AppHandle, id: i64) -> Result<Repository
             repository_id: repository.id,
             vcs_type: repository.vcs_type,
             clean,
+            busy: false,
             warning,
             missing_svn_cli,
             summary,
@@ -730,6 +764,9 @@ pub async fn commit_repository(
             results.extend(git_results);
         }
         if !svn_files.is_empty() {
+            // 锁只覆盖真正的 svn 提交：pre-commit 钩子是用户脚本，可能长时间运行，
+            // 不该让工作副本锁一直被占着。
+            let _wc_lock = svn::lock::lock_work_copy(&repository.path);
             let r = svn::svn_commit_result(&repository.path, message, &svn_files);
             let _ = app.emit("commit-step", &r);
             results.push(r);
@@ -816,10 +853,15 @@ pub async fn update_repository(app: AppHandle, id: i64, depth: Option<String>) -
         let repository = db::find_repository_by_id(&connection, id)?
             .ok_or_else(|| "未找到需要更新的仓库".to_string())?;
 
-        // If .svn is missing or broken, recreate the working copy first
+        // 同一工作副本同时只允许一个 svn 操作。
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
+
+        // 仅当 .svn 确实缺失时才重建元数据；存在就绝不碰它。
+        // 旧实现无条件调用，而它内部的 cleanup 会因并发持锁失败并删除 .svn，
+        // 把每次 update 都变成一次潜在的全量重拉。
         if let Some(ref remote) = repository.remote_url {
             if !remote.is_empty() {
-                svn::recreate_svn_workdir(&repository.path, remote).ok();
+                svn::rebuild_svn_workdir(&repository.path, remote).ok();
             }
         }
 
@@ -842,23 +884,19 @@ pub async fn update_repository(app: AppHandle, id: i64, depth: Option<String>) -
             }],
         };
 
-        // Auto-retry on lock: cleanup, recreate, and try update once more
+        // 锁冲突时清理后重试一次。清理不需要远端地址，因此不再以 remote_url 非空为前提。
+        // 绝不重建工作副本：锁冲突的成因是并发，不是元数据损坏。
         if results.len() == 1 && !results[0].success {
-            let w = results[0].warning.as_deref().unwrap_or("");
-            if svn::is_svn_locked_error(w) {
-                if let Some(ref remote) = repository.remote_url {
-                    if !remote.is_empty() {
-                        svn::try_cleanup_svn_workdir(&repository.path);
-                        svn::recreate_svn_workdir(&repository.path, remote).ok();
-                        results = match repository.vcs_type.as_str() {
-                            "svn" => vec![svn::svn_update_streaming(&app_ref, &repository.path, depth.as_deref())],
-                            "mixed" => vec![
-                                svn::svn_update_streaming(&app_ref, &repository.path, depth.as_deref()),
-                            ],
-                            _ => results,
-                        };
-                    }
-                }
+            let warning = results[0].warning.as_deref().unwrap_or("");
+            if svn::is_svn_locked_error(warning) {
+                svn::try_cleanup_svn_workdir(&repository.path);
+                results = match repository.vcs_type.as_str() {
+                    "svn" => vec![svn::svn_update_streaming(&app_ref, &repository.path, depth.as_deref())],
+                    "mixed" => vec![
+                        svn::svn_update_streaming(&app_ref, &repository.path, depth.as_deref()),
+                    ],
+                    _ => results,
+                };
             }
         }
 
@@ -1511,6 +1549,7 @@ pub async fn svn_revert(app: AppHandle, id: i64, path: String) -> Result<OpResul
         let connection = db::open_database(&app)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         Ok(svn::svn_revert(&repository.path, &path))
     })
     .await
@@ -1523,6 +1562,7 @@ pub async fn svn_cleanup(app: AppHandle, id: i64) -> Result<OpResult, String> {
         let connection = db::open_database(&app_ref)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         Ok(svn::svn_cleanup_streaming(&app_ref, &repository.path))
     })
     .await
@@ -1534,6 +1574,7 @@ pub async fn svn_resolve(app: AppHandle, id: i64, path: String) -> Result<OpResu
         let connection = db::open_database(&app)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         Ok(svn::svn_resolve(&repository.path, &path))
     })
     .await
@@ -1545,6 +1586,7 @@ pub async fn svn_resolve_accept(app: AppHandle, id: i64, path: String, accept: S
         let connection = db::open_database(&app)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         Ok(svn::svn_resolve_accept(&repository.path, &path, &accept))
     })
     .await
@@ -1556,20 +1598,16 @@ pub async fn svn_update_force(app: AppHandle, id: i64, depth: Option<String>) ->
         let connection = db::open_database(&app)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         if let Some(ref remote) = repository.remote_url {
             if !remote.is_empty() {
-                svn::recreate_svn_workdir(&repository.path, remote).ok();
+                svn::rebuild_svn_workdir(&repository.path, remote).ok();
             }
         }
         let mut result = svn::svn_update_force(&repository.path, depth.as_deref());
         if !result.success && svn::is_svn_locked_error(result.warning.as_deref().unwrap_or("")) {
-            if let Some(ref remote) = repository.remote_url {
-                if !remote.is_empty() {
-                    svn::try_cleanup_svn_workdir(&repository.path);
-                    svn::recreate_svn_workdir(&repository.path, remote).ok();
-                    result = svn::svn_update_force(&repository.path, depth.as_deref());
-                }
-            }
+            svn::try_cleanup_svn_workdir(&repository.path);
+            result = svn::svn_update_force(&repository.path, depth.as_deref());
         }
         Ok(result)
     })
@@ -1583,20 +1621,16 @@ pub async fn svn_update_force_streaming_cmd(app: AppHandle, id: i64, depth: Opti
         let connection = db::open_database(&app_ref)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         if let Some(ref remote) = repository.remote_url {
             if !remote.is_empty() {
-                svn::recreate_svn_workdir(&repository.path, remote).ok();
+                svn::rebuild_svn_workdir(&repository.path, remote).ok();
             }
         }
         let mut result = svn::svn_update_force_streaming(&app_ref, &repository.path, depth.as_deref());
         if !result.success && svn::is_svn_locked_error(result.warning.as_deref().unwrap_or("")) {
-            if let Some(ref remote) = repository.remote_url {
-                if !remote.is_empty() {
-                    svn::try_cleanup_svn_workdir(&repository.path);
-                    svn::recreate_svn_workdir(&repository.path, remote).ok();
-                    result = svn::svn_update_force_streaming(&app_ref, &repository.path, depth.as_deref());
-                }
-            }
+            svn::try_cleanup_svn_workdir(&repository.path);
+            result = svn::svn_update_force_streaming(&app_ref, &repository.path, depth.as_deref());
         }
         Ok(result)
     })

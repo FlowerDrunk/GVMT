@@ -6,6 +6,9 @@ const MOCK_REPOSITORIES = [
     id: 1,
     name: "Selection backup",
     path: "D:\\project\\Selection backup",
+    notes: "",
+    tags: "",
+    pathExists: true,
     vcsType: "svn",
     remoteUrl: "http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir",
     branchOrRevision: "101",
@@ -16,6 +19,9 @@ const MOCK_REPOSITORIES = [
     id: 2,
     name: "GVMT",
     path: "C:\\Users\\31047\\Desktop\\GVMT",
+    notes: "",
+    tags: "",
+    pathExists: true,
     vcsType: "git",
     remoteUrl: "https://github.com/FlowerDrunk/GVMT.git",
     branchOrRevision: "main",
@@ -51,7 +57,7 @@ const MOCK_REPO_FILES = {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    const repositories = JSON.parse('[{"id":1,"name":"Selection backup","path":"D:\\\\project\\\\Selection backup","vcsType":"svn","remoteUrl":"http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir","branchOrRevision":"101","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00"},{"id":2,"name":"GVMT","path":"C:\\\\Users\\\\31047\\\\Desktop\\\\GVMT","vcsType":"git","remoteUrl":"https://github.com/FlowerDrunk/GVMT.git","branchOrRevision":"main","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00"}]');
+    const repositories = JSON.parse('[{"id":1,"name":"Selection backup","path":"D:\\\\project\\\\Selection backup","vcsType":"svn","remoteUrl":"http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir","branchOrRevision":"101","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00","notes":"","tags":"","pathExists":true},{"id":2,"name":"GVMT","path":"C:\\\\Users\\\\31047\\\\Desktop\\\\GVMT","vcsType":"git","remoteUrl":"https://github.com/FlowerDrunk/GVMT.git","branchOrRevision":"main","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00","notes":"","tags":"","pathExists":true}]');
     const changes = JSON.parse('[{"path":"src/App.tsx","status":"modified","vcsType":"git"},{"path":"src-tauri/src/lib.rs","status":"modified","vcsType":"git"},{"path":"src/styles.css","status":"modified","vcsType":"git"},{"path":"src/components/dialogs/CommitDialog.tsx","status":"modified","vcsType":"git"},{"path":"src/hooks/useCommit.ts","status":"modified","vcsType":"git"},{"path":"new_file.txt","status":"added","vcsType":"git"},{"path":"package.json","status":"modified","vcsType":"git"},{"path":"tsconfig.json","status":"modified","vcsType":"git"},{"path":"CoilCalculatorWrapper/x64/runtime.dat","status":"untracked","vcsType":"svn"},{"path":"docs/guide.md","status":"added","vcsType":"git"},{"path":"docs/api.md","status":"modified","vcsType":"git"},{"path":"deleted_file.txt","status":"deleted","vcsType":"git"}]');
     const repoFiles = JSON.parse('{"repositoryId":1,"path":"","parentPath":null,"entries":[{"name":"src","path":"src","entryType":"directory","size":null,"modifiedAt":1777514400,"children":[]},{"name":"README.md","path":"README.md","entryType":"file","size":3200,"modifiedAt":1777514400,"children":[]}]}');
 

@@ -6,9 +6,11 @@
 核心模型：`Repository`（仓库记录，含 vcs_type/path/remote_url/branch_or_revision）、`ChangeItem`（变更文件，含 path/status/vcsType/staged）、`OperationResult`（操作结果统一结构）。
 
 ## 关键约束（改代码前必读）
-- Rust 后端模块化在 `src-tauri/src/`，各文件职责明确：`commands.rs` 为 Tauri 命令入口、`git.rs` 和 `svn.rs` 为底层实现、`db.rs` 为 SQLite 操作、`models.rs` 为共享数据结构。不要合并这些文件。
+- Rust 后端模块化在 `src-tauri/src/`，各文件职责明确：`commands.rs` 为 Tauri 命令入口、`git.rs` 为 Git 实现、`db.rs` 为 SQLite 操作、`models.rs` 为共享数据结构。不要合并这些文件。
+- SVN 实现已拆为 `src-tauri/src/svn/` 目录模块：`cli.rs`（svn.exe 路径缓存、统一超时、GBK 安全解码、流式读取）、`error.rs`（只认 `E1xxxx` 错误码的分类）、`lock.rs`（按工作副本的互斥锁 + 按仓库的 PID 注册表）、`status.rs`（`svn status --xml` 解析），`svn.rs` 保留其余操作。**新增 svn 子进程调用一律走 `cli::run_svn*`，不要直接 `Command::output()`** —— 那会绕过超时与编码处理。
+- SVN 工作副本是单写者模型：所有 svn 命令入口必须持有 `lock::lock_work_copy(path)`，只读轮询用 `try_lock_work_copy` 并在拿不到时跳过本轮。
 - 前后端通信通过 Tauri `invoke()` 调用，前端 API 封装在 `src/lib/api.ts`，新增命令需同时在 `commands.rs`（实现）、`lib.rs`（注册）、`api.ts`（前端调用）三处添加。
-- 变更状态类型 `ChangeStatus` 定义在 `api.ts:30`，SVN 状态映射在 `svn.rs:svn_status_kind()`，修改状态类型时需同时更新 `ChangeBadge.tsx` 的 `changeLabels` 和 `styles.css` 的对应样式。
+- 变更状态类型 `ChangeStatus` 定义在 `api.ts:30`，SVN 状态映射在 `svn/status.rs:status_kind()`（从 svn 的 `item` 属性名映射，不再解析人类可读输出），修改状态类型时需同时更新 `ChangeBadge.tsx` 的 `changeLabels` 和 `styles.css` 的对应样式。
 - CSS 全部在 `src/styles.css`（约 5500 行），使用 CSS 自定义属性做主题切换，不要新增 CSS 文件。
 - 前端组件目录约定：`dialogs/`（弹窗）、`layout/`（布局框架）、`panels/`（功能面板）、`shared/`（通用组件）、`ui/`（基础 UI 组件 Radix 封装）、`workspace/`（工作区组件）。
 - SVN 操作大量使用 `run_command` / `run_command_args` 调用外部 svn.exe，错误处理需区分：svn.exe 缺失（`is_missing_svn_cli_error`）、工作副本锁定（`is_svn_locked_error`）、文件过期（`is_svn_out_of_date_error`）、树冲突（`is_svn_tree_conflict_error`）。
