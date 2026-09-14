@@ -248,7 +248,14 @@ export function CommandBar({
     function handleClickOutside(event: MouseEvent) {
       if (stashMenuRef.current && !stashMenuRef.current.contains(event.target as Node)) setIsStashMenuOpen(false);
     }
-    if (isStashMenuOpen) { document.addEventListener("mousedown", handleClickOutside); gitStashList(selectedRepository!.id).then(setStashEntries); }
+    if (isStashMenuOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      gitStashList(selectedRepository!.id).then(setStashEntries).catch((error) => {
+        // 异常没有 OperationResult，构造一条走统一的失败上报
+        const message = error instanceof Error ? error.message : String(error);
+        onOperationResult({ operation: "stash", vcsType: selectedRepository!.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+      });
+    }
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isStashMenuOpen, selectedRepository?.id]);
 

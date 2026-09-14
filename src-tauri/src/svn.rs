@@ -18,7 +18,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant, SystemTime};
 
-static SVNIGNORE_CACHE: OnceLock<Mutex<HashMap<String, (Option<SystemTime>, Arc<Vec<String>>)>>> =
+static SVNIGNORE_CACHE: OnceLock<Mutex<HashMap<String, (Option<SystemTime>, Arc<Vec<IgnorePattern>>)>>> =
     OnceLock::new();
 
 pub fn svn_info(path: &str) -> Result<String, String> {
@@ -115,12 +115,79 @@ fn is_svn_conflict_artifact(path: &str) -> bool {
     false
 }
 
+/// 一条 `.svnignore` 规则，加载时编译一次，之后每次匹配都不再分配。
+enum IgnorePattern {
+    /// 以 / 结尾：匹配该目录本身及其下所有路径
+    DirPrefix(String),
+    /// 含 / 的 glob：从仓库根开始逐段匹配
+    Anchored(Vec<PatternSegment>),
+    /// 不含 / 的 glob：匹配任意层级的单个文件名
+    Segment(PatternSegment),
+    /// 不含通配符：整条路径相等，或以 "/模式" 结尾
+    Exact(String),
+}
+
+enum PatternSegment {
+    Star,
+    Literal(String),
+    Wildcard(Vec<WildcardAtom>),
+}
+
+enum WildcardAtom {
+    Literal(char),
+    AnyChar,
+    Star,
+}
+
+impl IgnorePattern {
+    fn matches(&self, path: &str) -> bool {
+        match self {
+            // 旧实现用 format!("/{p}") 拼前后缀，这里改成切片比较，语义相同
+            IgnorePattern::DirPrefix(dir) => {
+                path == dir.as_str()
+                    || path
+                        .strip_prefix(dir.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            }
+            IgnorePattern::Anchored(segments) => segments_match(path, segments),
+            IgnorePattern::Segment(segment) => path.split('/').any(|part| segment.matches(part)),
+            IgnorePattern::Exact(name) => {
+                path == name.as_str()
+                    || path
+                        .strip_suffix(name.as_str())
+                        .is_some_and(|head| head.ends_with('/'))
+            }
+        }
+    }
+}
+
+impl PatternSegment {
+    fn matches(&self, part: &str) -> bool {
+        match self {
+            PatternSegment::Star => true,
+            PatternSegment::Literal(literal) => part == literal.as_str(),
+            PatternSegment::Wildcard(atoms) => simple_wildcard_match(part, atoms),
+        }
+    }
+}
+
+impl WildcardAtom {
+    fn matches_char(&self, ch: char) -> bool {
+        match self {
+            WildcardAtom::Literal(literal) => *literal == ch,
+            WildcardAtom::AnyChar => true,
+            // 旧实现的相等判断排在通配分支之前，文本里的字面 * 会被 '*' 原子按相等消费
+            WildcardAtom::Star => ch == '*',
+        }
+    }
+}
+
 /// 从仓库根目录加载 .svnignore 中的忽略模式
 /// `.svnignore` 解析结果缓存，键为仓库根路径，值为 (文件 mtime, 模式列表)。
 ///
 /// 状态检查每 12 秒跑一次，旧实现每次都要重新读盘并重新解析一遍模式。
 /// 以 mtime 作为失效条件：文件一改，下一次调用自然重读。
-fn load_svnignore_patterns(root_path: &str) -> Arc<Vec<String>> {
+fn load_svnignore_patterns(root_path: &str) -> Arc<Vec<IgnorePattern>> {
     let svnignore = Path::new(root_path).join(".svnignore");
     let modified = std::fs::metadata(&svnignore)
         .ok()
@@ -138,107 +205,115 @@ fn load_svnignore_patterns(root_path: &str) -> Arc<Vec<String>> {
     }
 
     // 文件不存在时 read_to_string 失败，unwrap_or_default 得到空模式表
-    let patterns: Arc<Vec<String>> = Arc::new(
-        std::fs::read_to_string(&svnignore)
-            .unwrap_or_default()
-            .lines()
-            .map(|line| line.trim().to_string())
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .collect(),
-    );
+    let patterns: Arc<Vec<IgnorePattern>> = Arc::new(parse_svnignore_patterns(
+        &std::fs::read_to_string(&svnignore).unwrap_or_default(),
+    ));
 
     cached.insert(root_path.to_string(), (modified, Arc::clone(&patterns)));
     patterns
 }
 
+/// 逐行 trim，跳过空行与 # 注释，其余编译成可复用的匹配结构
+fn parse_svnignore_patterns(content: &str) -> Vec<IgnorePattern> {
+    content
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(compile_pattern)
+        .collect()
+}
+
+fn compile_pattern(pattern: &str) -> IgnorePattern {
+    if pattern.ends_with('/') {
+        IgnorePattern::DirPrefix(pattern.trim_end_matches('/').to_string())
+    } else if pattern.contains('*') || pattern.contains('?') {
+        if pattern.contains('/') {
+            IgnorePattern::Anchored(pattern.split('/').map(compile_segment).collect())
+        } else {
+            IgnorePattern::Segment(compile_segment(pattern))
+        }
+    } else {
+        IgnorePattern::Exact(pattern.to_string())
+    }
+}
+
+fn compile_segment(segment: &str) -> PatternSegment {
+    if segment == "*" {
+        return PatternSegment::Star;
+    }
+    if !segment.contains('*') && !segment.contains('?') {
+        return PatternSegment::Literal(segment.to_string());
+    }
+    PatternSegment::Wildcard(
+        segment
+            .chars()
+            .map(|ch| match ch {
+                '*' => WildcardAtom::Star,
+                '?' => WildcardAtom::AnyChar,
+                other => WildcardAtom::Literal(other),
+            })
+            .collect(),
+    )
+}
+
 /// 检查文件路径是否匹配 .svnignore 中的任何模式
-fn is_ignored_by_svnignore(change_path: &str, patterns: &[String]) -> bool {
+fn is_ignored_by_svnignore(change_path: &str, patterns: &[IgnorePattern]) -> bool {
     if patterns.is_empty() {
         return false;
     }
     let normalized = change_path.replace('\\', "/");
-    patterns.iter().any(|pattern| {
-        let p = pattern.trim();
-        if p.is_empty() || p.starts_with('#') {
-            return false;
-        }
-        // 目录尾部 / 匹配所有子路径
-        if p.ends_with('/') {
-            return normalized == p.trim_end_matches('/')
-                || normalized.starts_with(&format!("{}/", p.trim_end_matches('/')));
-        }
-        // 支持 glob 通配符（*.pdb, build/*, ? 等）
-        if p.contains('*') || p.contains('?') {
-            return svnignore_glob_match(&normalized, p);
-        }
-        // 精确匹配文件名或路径
-        normalized == *p || normalized.ends_with(&format!("/{p}"))
-    })
+    patterns.iter().any(|pattern| pattern.matches(&normalized))
 }
 
-/// 简单 glob 匹配：支持 *（匹配一段非 / 字符）和 ?（匹配一个非 / 字符）
-fn svnignore_glob_match(path: &str, pattern: &str) -> bool {
-    let path_segments: Vec<&str> = path.split('/').collect();
-    let pattern_segments: Vec<&str> = pattern.split('/').collect();
-
-    // 如果 pattern 包含 /，则从路径起始匹配；否则只匹配文件名
-    if pattern.contains('/') {
-        segments_match(&path_segments, &pattern_segments)
-    } else {
-        // 无斜杠的 pattern（如 *.pdb）匹配任何层级的文件名
-        path_segments.iter().any(|seg| segments_match(&[seg], &pattern_segments))
+/// 路径逐段与模式比较，段数不同即不匹配（* 只在段内展开，不跨 /）
+fn segments_match(path: &str, pattern: &[PatternSegment]) -> bool {
+    let mut parts = path.split('/');
+    for segment in pattern {
+        match parts.next() {
+            Some(part) => {
+                if !segment.matches(part) {
+                    return false;
+                }
+            }
+            None => return false,
+        }
     }
+    parts.next().is_none()
 }
 
-fn segments_match(segments: &[&str], pattern: &[&str]) -> bool {
-    if segments.len() != pattern.len() {
-        // 当 pattern 是纯 * 时匹配任意非空段
-        if pattern.len() == 1 && pattern[0] == "*" {
-            return !segments.is_empty();
-        }
-        return false;
-    }
-    segments.iter().zip(pattern.iter()).all(|(seg, pat)| {
-        if *pat == "*" {
-            return true;
-        }
-        if pat.contains('*') || pat.contains('?') {
-            return simple_wildcard_match(seg, pat);
-        }
-        seg == pat
-    })
-}
-
-fn simple_wildcard_match(text: &str, pattern: &str) -> bool {
-    let t: Vec<char> = text.chars().collect();
-    let p: Vec<char> = pattern.chars().collect();
-    let mut ti = 0;
-    let mut pi = 0;
+/// 简单 glob 匹配：* 匹配一段字符、? 匹配一个字符（均按字符而非字节）
+fn simple_wildcard_match(text: &str, pattern: &[WildcardAtom]) -> bool {
+    let mut ti = 0usize;
+    let mut pi = 0usize;
     let mut star_ti = 0usize;
     let mut star_pi = 0usize;
     let mut has_star = false;
 
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == t[ti] || p[pi] == '?') {
-            ti += 1;
+    while let Some(ch) = text[ti..].chars().next() {
+        if pi < pattern.len() && pattern[pi].matches_char(ch) {
+            ti += ch.len_utf8();
             pi += 1;
-        } else if pi < p.len() && p[pi] == '*' {
+        } else if pi < pattern.len() && matches!(pattern[pi], WildcardAtom::Star) {
             star_ti = ti;
             star_pi = pi;
             has_star = true;
             pi += 1;
         } else if has_star {
-            ti = star_ti + 1;
+            // star_ti 恒为字符边界且小于 text.len()，None 分支只是兜底
+            ti = match text[star_ti..].chars().next() {
+                Some(star_ch) => star_ti + star_ch.len_utf8(),
+                None => text.len(),
+            };
             star_ti = ti;
             pi = star_pi + 1;
         } else {
             return false;
         }
     }
-    while pi < p.len() && p[pi] == '*' {
+    while pi < pattern.len() && matches!(pattern[pi], WildcardAtom::Star) {
         pi += 1;
     }
-    pi == p.len()
+    pi == pattern.len()
 }
 
 pub fn status_path_after_svn_status(line: &str) -> &str {
@@ -304,7 +379,12 @@ pub fn svn_commit_result(
         let mut args = vec!["add".to_string()];
         args.extend(chunk);
         if let Err(error) = run_svn_output(&args, cli::TIMEOUT_WRITE) {
-            return failed_operation("commit", "svn", svn_failure_warning("add", &error), false);
+            return failed_operation(
+                "commit",
+                "svn",
+                svn_failure_warning(&error),
+                is_missing_svn_cli_error(&error),
+            );
         }
     }
 
@@ -332,20 +412,25 @@ pub fn svn_commit_result(
                             Err(commit_error) => failed_operation(
                                 "commit",
                                 "svn",
-                                svn_failure_warning("提交", &commit_error),
-                                false,
+                                svn_failure_warning(&commit_error),
+                                is_missing_svn_cli_error(&commit_error),
                             ),
                         }
                     }
                     Err(update_error) => failed_operation(
                         "commit",
                         "svn",
-                        svn_failure_warning("提交", &update_error),
-                        false,
+                        svn_failure_warning(&update_error),
+                        is_missing_svn_cli_error(&update_error),
                     ),
                 }
             } else {
-                failed_operation("commit", "svn", svn_failure_warning("提交", &error), false)
+                failed_operation(
+                    "commit",
+                    "svn",
+                    svn_failure_warning(&error),
+                    is_missing_svn_cli_error(&error),
+                )
             }
         }
     }
@@ -432,7 +517,7 @@ pub fn svn_update_result(path: &str, depth: Option<&str>) -> OperationResult {
                 success: false,
                 summary: "SVN 更新失败".to_string(),
                 output: String::new(),
-                warning: Some(svn_failure_warning("更新", &error)),
+                warning: Some(svn_failure_warning(&error)),
                 missing_svn_cli,
             }
         }
@@ -511,7 +596,7 @@ pub fn svn_update_streaming(
                 success: false,
                 summary: "SVN 更新失败".to_string(),
                 output: partial_output,
-                warning: Some(svn_failure_warning("更新", &detail)),
+                warning: Some(svn_failure_warning(&detail)),
                 missing_svn_cli,
             }
         }
@@ -565,7 +650,7 @@ pub fn is_missing_svn_cli_error(error: &str) -> bool {
 }
 
 pub fn svn_status_warning(error: &str) -> String {
-    svn_failure_warning("状态检测", error)
+    svn_failure_warning(error)
 }
 
 pub fn is_svn_locked_error(error: &str) -> bool {
@@ -579,19 +664,12 @@ pub fn is_svn_locked_error(error: &str) -> bool {
         || lower.contains("run 'svn cleanup'")
 }
 
-/// 根据操作名称生成 SVN 失败警告，统一处理 svn.exe 缺失、工作副本锁定等常见错误
-pub fn svn_failure_warning(operation: &str, error: &str) -> String {
-    if is_missing_svn_cli_error(error) {
-        "当前环境没有可调用的 svn.exe。TortoiseSVN GUI 可用于识别工作副本，但命令行功能需要 SVN 命令行工具。可以安装 SlikSVN，或重新安装 / 修改 TortoiseSVN 并勾选 command line client tools。".to_string()
-    } else if is_svn_locked_error(error) {
-        format!("SVN 工作副本已被锁定，上一次操作可能未完成或被中断。\n请点击工具栏中的 Cleanup 按钮解除锁定后重试。\n\n原始错误：{error}")
-    } else if is_svn_tree_conflict_error(error) {
-        format!("SVN {operation}遇到树冲突（可能是空目录或不完整检出导致）。\n请尝试：\n1. 使用工具栏 Cleanup 解除锁定\n2. 使用工具栏 强制更新 恢复目录\n3. 或右键该目录 → SVN Revert\n\n原始错误：{error}")
-    } else if error.trim().is_empty() {
-        format!("SVN {operation}失败，命令无错误输出，请检查网络连接、认证信息或工作副本状态")
-    } else {
-        format!("SVN {operation}失败：{error}")
-    }
+/// 失败诊断文本：只保留 svn 的原始输出，供人排查。
+///
+/// 下一步建议不再在这里拼中文散文，而是由错误码分类出的 `advice` 字段承载
+/// （见 `models::OperationResult` 的序列化），前端按语言渲染。
+pub fn svn_failure_warning(error: &str) -> String {
+    error.trim().to_string()
 }
 
 pub fn svn_has_remote_updates(path: &str) -> Result<bool, String> {
@@ -950,7 +1028,12 @@ pub fn svn_revert(root_path: &str, relative_path: &str) -> OperationResult {
     };
     match run_svn_text(&svn_args(&["revert", &path]), cli::TIMEOUT_READ) {
         Ok(output) => success_operation("revert", "svn", "SVN revert 完成", output),
-        Err(error) => failed_operation("revert", "svn", svn_failure_warning("revert", &error), false),
+        Err(error) => failed_operation(
+            "revert",
+            "svn",
+            svn_failure_warning(&error),
+            is_missing_svn_cli_error(&error),
+        ),
     }
 }
 
@@ -1021,7 +1104,12 @@ pub fn svn_resolve_accept(root_path: &str, relative_path: &str, accept: &str) ->
             let summary = format!("SVN resolve ({label}) 完成");
             success_operation("resolve", "svn", &summary, output)
         }
-        Err(error) => failed_operation("resolve", "svn", svn_failure_warning("resolve", &error), false),
+        Err(error) => failed_operation(
+            "resolve",
+            "svn",
+            svn_failure_warning(&error),
+            is_missing_svn_cli_error(&error),
+        ),
     }
 }
 
@@ -1185,7 +1273,12 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
             combined.push_str("\n\n");
         }
         Err(e) => {
-            return failed_operation("update", "svn", svn_failure_warning("revert", &e), false);
+            return failed_operation(
+                "update",
+                "svn",
+                svn_failure_warning(&e),
+                is_missing_svn_cli_error(&e),
+            );
         }
     }
 
@@ -1227,7 +1320,7 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
                 success: false,
                 summary: "SVN 强制更新失败".to_string(),
                 output: filter_svn_output(&combined),
-                warning: Some(svn_failure_warning("强制更新", &error)),
+                warning: Some(svn_failure_warning(&error)),
                 missing_svn_cli,
             }
         }
@@ -1294,8 +1387,8 @@ pub fn svn_update_force_streaming(
                 success: false,
                 summary: "SVN 强制更新失败".to_string(),
                 output: filter_svn_output(&combined),
-                warning: Some(svn_failure_warning("revert", &e)),
-                missing_svn_cli: false,
+                warning: Some(svn_failure_warning(&e)),
+                missing_svn_cli: is_missing_svn_cli_error(&e),
             };
         }
     }
@@ -1348,7 +1441,7 @@ pub fn svn_update_force_streaming(
                 success: false,
                 summary: "SVN 强制更新失败".to_string(),
                 output: filter_svn_output(&combined),
-                warning: Some(svn_failure_warning("强制更新", &e)),
+                warning: Some(svn_failure_warning(&e)),
                 missing_svn_cli,
             }
         }
@@ -1691,7 +1784,7 @@ fn build_checkout_result(success: bool, full_output: &str, path: &str) -> Operat
         OperationResult { operation: "checkout".into(), vcs_type: "svn".into(), success: true, summary: msg, output: filter_svn_output(full_output), warning: None, missing_svn_cli: false }
     } else {
         try_cleanup_svn_workdir(path);
-        OperationResult { operation: "checkout".into(), vcs_type: "svn".into(), success: false, summary: "SVN checkout 失败".to_string(), output: filter_svn_output(full_output), warning: Some("检出失败".to_string()), missing_svn_cli: false }
+        OperationResult { operation: "checkout".into(), vcs_type: "svn".into(), success: false, summary: "SVN checkout 失败".to_string(), output: filter_svn_output(full_output), warning: Some(svn_failure_warning(full_output)), missing_svn_cli: is_missing_svn_cli_error(full_output) }
     }
 }
 
@@ -1773,7 +1866,7 @@ pub fn svn_checkout_streaming(
                 success: false,
                 summary: "SVN checkout 初始化失败".to_string(),
                 output: String::new(),
-                warning: Some(svn_failure_warning("checkout", &error)),
+                warning: Some(svn_failure_warning(&error)),
                 missing_svn_cli,
             };
         }
@@ -1804,7 +1897,12 @@ pub fn try_cleanup_svn_workdir(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::chunk_arguments;
+    use super::*;
+
+    fn ignored(path: &str, rules: &str) -> bool {
+        let patterns = parse_svnignore_patterns(rules);
+        is_ignored_by_svnignore(path, &patterns)
+    }
 
     #[test]
     fn keeps_short_lists_in_one_chunk() {
@@ -1834,5 +1932,137 @@ mod tests {
     #[test]
     fn empty_input_yields_no_chunks() {
         assert!(chunk_arguments(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn non_slash_pattern_matches_file_name_at_any_depth() {
+        assert!(ignored("app.pdb", "*.pdb"));
+        assert!(ignored("bin/app.pdb", "*.pdb"));
+        assert!(ignored("bin/obj/app.pdb", "*.pdb"));
+        assert!(!ignored("bin/app.pdb.bak", "*.pdb"));
+        assert!(!ignored("bin/pdb", "*.pdb"));
+        assert!(!ignored("bin/app.txt", "*.pdb"));
+    }
+
+    #[test]
+    fn slash_pattern_is_anchored_at_repository_root() {
+        assert!(ignored("build/app.o", "build/*"));
+        assert!(!ignored("src/build/app.o", "build/*"));
+        assert!(!ignored("build/sub/app.o", "build/*"));
+        assert!(!ignored("build", "build/*"));
+    }
+
+    #[test]
+    fn question_mark_matches_one_character_including_cjk() {
+        assert!(ignored("中文.txt", "?文.txt"));
+        assert!(ignored("dir/中文.txt", "?文.txt"));
+        assert!(ignored("中文.txt", "??.txt"));
+        assert!(ignored("build/中.txt", "build/?.txt"));
+        assert!(!ignored("中.txt", "??.txt"));
+        assert!(!ignored("中X文.txt", "?文.txt"));
+        assert!(!ignored("中文.txt", "?.txt"));
+        assert!(ignored("a.txt", "?.txt"));
+        assert!(!ignored(".txt", "?.txt"));
+    }
+
+    #[test]
+    fn question_mark_never_matches_a_byte_fragment() {
+        // 中是 3 字节，但 ? 只吃一个字符
+        assert!(ignored("中.txt", "?.txt"));
+        assert!(!ignored("中文.txt", "?.txt"));
+    }
+
+    #[test]
+    fn trailing_slash_pattern_matches_directory_and_descendants() {
+        assert!(ignored("build", "build/"));
+        assert!(ignored("build/", "build/"));
+        assert!(ignored("build/app.o", "build/"));
+        assert!(ignored("build/sub/deep/app.o", "build/"));
+        assert!(!ignored("buildx", "build/"));
+        assert!(!ignored("buildx/app.o", "build/"));
+        assert!(!ignored("x/build/app.o", "build/"));
+    }
+
+    #[test]
+    fn trailing_slash_pattern_is_compared_literally() {
+        // 尾斜杠模式走前缀分支，其中的通配符不生效
+        assert!(ignored("build*/app.o", "build*/"));
+        assert!(!ignored("build/app.o", "build*/"));
+    }
+
+    #[test]
+    fn exact_pattern_matches_whole_path_or_trailing_name() {
+        assert!(ignored("main.rs", "main.rs"));
+        assert!(ignored("src/main.rs", "main.rs"));
+        assert!(ignored("src/main.rs", "src/main.rs"));
+        assert!(ignored("a/src/main.rs", "src/main.rs"));
+        assert!(!ignored("src/xmain.rs", "main.rs"));
+        assert!(!ignored("src/main.rsx", "main.rs"));
+        assert!(!ignored("src/main.rs", "src/main"));
+    }
+
+    #[test]
+    fn comments_blank_lines_and_whitespace_are_ignored() {
+        let rules = "# 生成产物\n\n  *.pdb  \n\t\n#*.log\n";
+        assert!(ignored("bin/app.pdb", rules));
+        assert!(!ignored("bin/app.log", rules));
+        assert!(!ignored("bin/app.txt", rules));
+        assert!(!ignored("bin/app.pdb", ""));
+    }
+
+    #[test]
+    fn inline_comment_text_is_part_of_the_pattern() {
+        // 只有整行以 # 开头才算注释，行尾注释是模式的一部分
+        assert!(!ignored("app.pdb", "*.pdb # 忽略调试符号"));
+    }
+
+    #[test]
+    fn matching_is_case_sensitive() {
+        assert!(ignored("app.pdb", "*.pdb"));
+        assert!(!ignored("APP.PDB", "*.pdb"));
+        assert!(!ignored("app.PDB", "*.pdb"));
+        assert!(!ignored("app.pdb", "*.PDB"));
+    }
+
+    #[test]
+    fn windows_separators_are_normalized() {
+        assert!(ignored("bin\\app.pdb", "*.pdb"));
+        assert!(ignored("bin\\sub\\app.pdb", "bin/sub/*"));
+        assert!(ignored("build\\out", "build/"));
+    }
+
+    #[test]
+    fn star_never_crosses_a_path_separator() {
+        assert!(ignored("axxb", "a*b"));
+        assert!(ignored("deep/nested/aXb", "a*b"));
+        assert!(!ignored("a/b", "a*b"));
+        assert!(!ignored("deep/a/xb", "a*xb"));
+    }
+
+    #[test]
+    fn multiple_patterns_match_when_any_rule_hits() {
+        let rules = "*.log\nbuild/\nREADME.md\n";
+        assert!(ignored("logs/app.log", rules));
+        assert!(ignored("build/x.txt", rules));
+        assert!(ignored("docs/README.md", rules));
+        assert!(!ignored("src/main.rs", rules));
+    }
+
+    #[test]
+    fn single_star_pattern_matches_every_path() {
+        assert!(ignored("a/b/c.txt", "*"));
+        assert!(ignored("中文.txt", "*"));
+        assert!(ignored("", "*"));
+    }
+
+    #[test]
+    fn preserves_legacy_edge_cases() {
+        // 文本中的字面 * 会被模式里的 * 按相等先行消费，之后不再作为通配符生效
+        assert!(ignored("a*", "a*"));
+        assert!(!ignored("a*b", "a*"));
+        // 尾部连续的 / 与单个 / 等价
+        assert!(ignored("build/x", "build//"));
+        // 前导 / 的模式按路径切段，相对路径永远匹配不上
+        assert!(!ignored("build/x", "/build/*"));
     }
 }

@@ -48,6 +48,17 @@ export interface RepositoryStatusSummary {
   conflicted: number;
 }
 
+/** Rust 端 `SvnAdvice` 的稳定英文枚举名，下一步建议文案由前端 i18n 渲染 */
+export type SvnAdvice =
+  | "installCli"
+  | "waitForOtherOperation"
+  | "updateThenRetry"
+  | "resolveConflict"
+  | "runUpgrade"
+  | "provideCredentials"
+  | "trustCertificate"
+  | "retryLater";
+
 export interface RepositoryStatus {
   repositoryId: number;
   vcsType: VcsType;
@@ -56,6 +67,8 @@ export interface RepositoryStatus {
   busy: boolean;
   warning: string | null;
   missingSvnCli: boolean;
+  /** 由 Rust 按 SVN 错误码分类得出；旧数据可能没有该字段 */
+  advice?: SvnAdvice | null;
   summary: RepositoryStatusSummary;
   changes: ChangeItem[];
 }
@@ -94,8 +107,11 @@ export interface OperationResult {
   success: boolean;
   summary: string;
   output: string;
+  /** svn 的原始错误输出，仅用于诊断 */
   warning: string | null;
   missingSvnCli: boolean;
+  /** 由 Rust 按 SVN 错误码分类得出；前端手工构造的结果可以不带 */
+  advice?: SvnAdvice | null;
 }
 
 export type StartupAction = "open" | "detect" | "update" | "commit";

@@ -74,6 +74,8 @@ import { StatusBar, IgnoreContextMenuOverlay } from "./components/workspace/Stat
 import { UpdateNotificationPanel } from "./components/workspace/UpdateNotificationPanel";
 import { TabPanel } from "./components/shared/TabPanel";
 import { DraggableCard } from "./components/shared/DraggableCard";
+import { ErrorBoundary } from "./components/shared/ErrorBoundary";
+import { Button } from "./components/ui/button";
 import { Modal, ModalHeading } from "./components/shared/Modal";
 import { DiffCodeBlock } from "./components/shared/CodeBlock";
 import { WorkspaceProvider, useWorkspace } from "./lib/WorkspaceContext";
@@ -146,6 +148,35 @@ function AppContent() {
     commit.setCommitError(null);
     setCommitResults(null);
   }, [commit.setIsCommitDialogOpen, commit.setCommitError, setCommitResults]);
+
+  const renderPanelFallback = useCallback((error: Error, reset: () => void) => (
+    <section className="flex h-full min-h-[180px] flex-col items-center justify-center gap-3 p-6 text-center">
+      <p className="text-sm font-semibold text-foreground">{t("error.panelTitle")}</p>
+      <p className="text-xs text-muted-foreground">{t("error.panelDescription")}</p>
+      <pre className="max-w-full overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-secondary px-3 py-2 text-left text-[11px] text-muted-foreground">{error.message}</pre>
+      <Button variant="default" size="sm" onClick={reset}>{t("error.retry")}</Button>
+    </section>
+  ), [t]);
+
+  // 弹窗关闭时不能继续占据屏幕：CommitDialog 的组件体在 open=false 时仍会执行，
+  // 结构性报错不会随关闭消失，兜底必须自己跟随 open 收起。
+  const isCommitDialogOpen = commit.isCommitDialogOpen;
+  const renderDialogFallback = useCallback((error: Error, reset: () => void) => {
+    if (!isCommitDialogOpen) return null;
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" role="alertdialog" aria-modal="true" aria-label={t("error.dialogTitle")}>
+        <section className="grid gap-3 rounded-lg border border-border bg-card p-6 text-center shadow-lg w-[min(420px,calc(100vw-3rem))]">
+          <p className="text-sm font-semibold text-card-foreground">{t("error.dialogTitle")}</p>
+          <p className="text-xs text-muted-foreground">{t("error.dialogDescription")}</p>
+          <pre className="max-w-full overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-secondary px-3 py-2 text-left text-[11px] text-muted-foreground">{error.message}</pre>
+          <div className="flex justify-center gap-2">
+            <Button variant="default" size="sm" onClick={reset}>{t("error.retry")}</Button>
+            <Button variant="ghost" size="sm" onClick={handleCommitDialogClose}>{t("ui.close")}</Button>
+          </div>
+        </section>
+      </div>
+    );
+  }, [t, handleCommitDialogClose, isCommitDialogOpen]);
   const [commitProgressOpen, setCommitProgressOpen] = useState(false);
   const [commitProgressLines, setCommitProgressLines] = useState<string[]>([]);
   const [commitCompleted, setCommitCompleted] = useState(false);
@@ -924,25 +955,27 @@ function AppContent() {
                 label: t("changes.title"),
                 visible: visibleSections.changes,
                 content: (
-                  <ChangesPane
-                    changedFiles={changedFiles}
-                    changeTreeViewNodes={changeTreeViewNodes}
-                    expandedChangePaths={changeTree.expandedChangePaths}
-                    t={t}
-                    renderChangeRow={renderChangeRow}
-                    onToggleChangeNode={changeTree.toggleChangeNode}
-                    changeNodeMap={changeNodeMap}
-                    selectedChange={changeTree.selectedChange}
-                    onSelectChange={changeTree.selectChange}
-                    onOpenChangeDiff={handleOpenChangeDiff}
-                    onContextMenu={handleChangeRowContextMenu}
-                    repositoryStatus={statusHook.repositoryStatus}
-                    defaultViewMode={settings.defaultViewMode}
-                    onStageAll={repo.selectedRepository?.vcsType !== "svn" ? onStageAllCb : undefined}
-                    onUnstageAll={repo.selectedRepository?.vcsType !== "svn" ? onUnstageAllCb : undefined}
-                    onCommitStaged={onCommitStagedCb}
-                    onUnstageFile={onUnstageFileCb}
-                  />
+                  <ErrorBoundary fallback={renderPanelFallback} resetKeys={[repo.selectedRepository?.id]}>
+                    <ChangesPane
+                      changedFiles={changedFiles}
+                      changeTreeViewNodes={changeTreeViewNodes}
+                      expandedChangePaths={changeTree.expandedChangePaths}
+                      t={t}
+                      renderChangeRow={renderChangeRow}
+                      onToggleChangeNode={changeTree.toggleChangeNode}
+                      changeNodeMap={changeNodeMap}
+                      selectedChange={changeTree.selectedChange}
+                      onSelectChange={changeTree.selectChange}
+                      onOpenChangeDiff={handleOpenChangeDiff}
+                      onContextMenu={handleChangeRowContextMenu}
+                      repositoryStatus={statusHook.repositoryStatus}
+                      defaultViewMode={settings.defaultViewMode}
+                      onStageAll={repo.selectedRepository?.vcsType !== "svn" ? onStageAllCb : undefined}
+                      onUnstageAll={repo.selectedRepository?.vcsType !== "svn" ? onUnstageAllCb : undefined}
+                      onCommitStaged={onCommitStagedCb}
+                      onUnstageFile={onUnstageFileCb}
+                    />
+                  </ErrorBoundary>
                 ),
               },
               {
@@ -950,10 +983,12 @@ function AppContent() {
                 label: t("review.reviewQuality"),
                 visible: visibleSections.review,
                 content: (
-                  <ReviewPane
-                    selectedRepository={repo.selectedRepository}
-                    t={t}
-                  />
+                  <ErrorBoundary fallback={renderPanelFallback} resetKeys={[repo.selectedRepository?.id]}>
+                    <ReviewPane
+                      selectedRepository={repo.selectedRepository}
+                      t={t}
+                    />
+                  </ErrorBoundary>
                 ),
               },
             ]}
@@ -1051,33 +1086,35 @@ function AppContent() {
         onRemoveSkipWorktree={(path) => ignore.handleRemoveIgnoreRule(path, "git")}
       />
 
-      <CommitDialog
-        open={commit.isCommitDialogOpen}
-        onClose={handleCommitDialogClose}
-        t={t}
-        repositoryId={repo.selectedRepository?.id ?? null}
-        committableFiles={commit.committableFiles}
-        selectedCommitKeys={commit.selectedCommitKeys}
-        selectedCommitCount={commit.selectedCommitCount}
-        selectedVcsCounts={commit.selectedVcsCounts}
-        hasGitCommitSelection={commit.hasGitCommitSelection}
-        pushAfterCommit={commit.pushAfterCommit}
-        isCommitLoading={commit.isCommitLoading}
-        vcsLabels={vcsLabels}
-        commitMessageRef={commit.commitMessageRef}
-        commitError={commit.commitError}
-        commitHash={commit.commitHash}
-        commitResults={commitResults}
-        onToggleAllFiles={commit.toggleAllCommitFiles}
-        onToggleFile={commit.toggleCommitFile}
-        onPushToggle={commit.setPushAfterCommit}
-        onSubmit={handleCommitRepository}
-        onDismissResults={() => setCommitResults(null)}
-        onOpenFileDiff={(path, vcsType, status) => {
-          const file = changedFiles.find((f) => f.path === path && f.vcsType === vcsType);
-          changeTree.handleOpenChangeDiff(path, { status: status as ChangeStatus, vcsType, staged: file?.staged ?? false });
-        }}
-      />
+      <ErrorBoundary fallback={renderDialogFallback} resetKeys={[commit.isCommitDialogOpen]}>
+        <CommitDialog
+          open={commit.isCommitDialogOpen}
+          onClose={handleCommitDialogClose}
+          t={t}
+          repositoryId={repo.selectedRepository?.id ?? null}
+          committableFiles={commit.committableFiles}
+          selectedCommitKeys={commit.selectedCommitKeys}
+          selectedCommitCount={commit.selectedCommitCount}
+          selectedVcsCounts={commit.selectedVcsCounts}
+          hasGitCommitSelection={commit.hasGitCommitSelection}
+          pushAfterCommit={commit.pushAfterCommit}
+          isCommitLoading={commit.isCommitLoading}
+          vcsLabels={vcsLabels}
+          commitMessageRef={commit.commitMessageRef}
+          commitError={commit.commitError}
+          commitHash={commit.commitHash}
+          commitResults={commitResults}
+          onToggleAllFiles={commit.toggleAllCommitFiles}
+          onToggleFile={commit.toggleCommitFile}
+          onPushToggle={commit.setPushAfterCommit}
+          onSubmit={handleCommitRepository}
+          onDismissResults={() => setCommitResults(null)}
+          onOpenFileDiff={(path, vcsType, status) => {
+            const file = changedFiles.find((f) => f.path === path && f.vcsType === vcsType);
+            changeTree.handleOpenChangeDiff(path, { status: status as ChangeStatus, vcsType, staged: file?.staged ?? false });
+          }}
+        />
+      </ErrorBoundary>
 
       <BranchSwitcher
         open={isBranchSwitcherOpen}

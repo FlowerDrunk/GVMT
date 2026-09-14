@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { MouseEvent } from "react";
 import type { ChangeItem, ChangeStatus, Repository, RepositoryStatus, VcsType } from "../../lib/api";
+import { svnAdviceText } from "../../lib/i18n";
 import type { Translator } from "../../lib/i18n";
 import { getVcsLabels } from "../../lib/constants";
 import { ChangeBadge } from "../shared/ChangeBadge";
@@ -54,6 +55,7 @@ export function StatusPanel({
 }: StatusPanelProps) {
   const [dialogFilter, setDialogFilter] = useState<FilterKey | null>(null);
   const changes = repositoryStatus?.changes ?? [];
+  const adviceText = svnAdviceText(t, repositoryStatus?.advice);
 
   const filteredChanges = useMemo(() => {
     if (!dialogFilter || dialogFilter === "all") return changes;
@@ -83,8 +85,8 @@ export function StatusPanel({
         {repositoryStatus ? (
           (() => {
             const s = repositoryStatus.summary;
-            if (repositoryStatus.warning || repositoryStatus.missingSvnCli) {
-              return <span className="status-clean-badge warn" title={repositoryStatus.warning ?? undefined}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>警告</span>;
+            if (adviceText || repositoryStatus.warning || repositoryStatus.missingSvnCli) {
+              return <span className="status-clean-badge warn" title={adviceText ?? repositoryStatus.warning ?? undefined}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>警告</span>;
             }
             if (s.total === 0) {
               return <span className="status-clean-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>{t("status.clean")}</span>;
@@ -110,9 +112,10 @@ export function StatusPanel({
           </button>
         ))}
       </div>
-      {repositoryStatus && (repositoryStatus.warning || repositoryStatus.missingSvnCli) ? (
+      {repositoryStatus && (adviceText || repositoryStatus.warning || repositoryStatus.missingSvnCli) ? (
         <div className="hint">
-          <p>{repositoryStatus.warning ?? t("status.checkUnavailable")}</p>
+          <p>{adviceText || repositoryStatus.warning || t("status.checkUnavailable")}</p>
+          {adviceText && repositoryStatus.warning ? <p>{repositoryStatus.warning}</p> : null}
           {repositoryStatus.missingSvnCli ? (
             <div className="hint-actions">
               <Button variant="secondary" onClick={() => onOpenSvnDownload("tortoise")}>{t("status.downloadTortoise")}</Button>

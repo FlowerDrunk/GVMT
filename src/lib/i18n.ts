@@ -1,3 +1,5 @@
+import type { SvnAdvice } from "./api";
+
 export type AppLanguage = "zh-CN" | "en-US";
 
 export type TranslationParams = Record<string, string | number>;
@@ -87,6 +89,15 @@ export type TranslationKey =
   | "status.downloadSlikSvn"
   | "status.showAll"
   | "status.showLess"
+  // SVN advice（Rust 端 SvnAdvice 机器码 → 文案）
+  | "svnAdvice.installCli"
+  | "svnAdvice.waitForOtherOperation"
+  | "svnAdvice.updateThenRetry"
+  | "svnAdvice.resolveConflict"
+  | "svnAdvice.runUpgrade"
+  | "svnAdvice.provideCredentials"
+  | "svnAdvice.trustCertificate"
+  | "svnAdvice.retryLater"
   // CommitDialog
   | "commit.title"
   | "commit.selectedFiles"
@@ -211,6 +222,11 @@ export type TranslationKey =
   | "error.title"
   | "error.description"
   | "error.reload"
+  | "error.panelTitle"
+  | "error.panelDescription"
+  | "error.dialogTitle"
+  | "error.dialogDescription"
+  | "error.retry"
   // Operations
   | "operation.recent"
   | "operation.history"
@@ -256,6 +272,7 @@ export type TranslationKey =
   | "ui.failed"
   | "ui.warning"
   | "ui.output"
+  | "ui.advice"
   | "ui.doubleClickDetail"
   | "ui.retryPush"
   | "ui.collapse"
@@ -521,6 +538,14 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "status.downloadSlikSvn": "下载 SlikSVN",
     "status.showAll": "显示全部",
     "status.showLess": "折叠",
+    "svnAdvice.installCli": "没有找到 svn 命令行客户端。TortoiseSVN 的图形界面可以识别工作副本，但命令行功能需要 SVN 命令行工具：请安装 SlikSVN，或重新运行 TortoiseSVN 安装程序并勾选 command line client tools。可点击下方按钮打开下载页面。",
+    "svnAdvice.waitForOtherOperation": "工作副本正被另一个 svn 进程占用（上一次操作可能未完成或被中断）。请等待该操作结束后重试；若它已无响应，点击工具栏的 Cleanup 解除锁定。",
+    "svnAdvice.updateThenRetry": "本地副本已过期，服务器上有更新的版本。请先执行 Update 更新到最新版本，再重试当前操作。",
+    "svnAdvice.resolveConflict": "遇到树冲突（常见于空目录或不完整检出）。请先用工具栏的 Cleanup 或强制更新恢复目录，或右键冲突项选择 Revert 还原后再重试。",
+    "svnAdvice.runUpgrade": "工作副本格式过旧，当前 svn 客户端无法操作。请对该目录执行 svn upgrade 升级工作副本后重试。",
+    "svnAdvice.provideCredentials": "版本库需要身份认证。请检查用户名与密码（或已保存的凭据）是否正确，确认账号有权访问该版本库后重试。",
+    "svnAdvice.trustCertificate": "服务器证书不受信任。请确认证书指纹有效并加入受信任列表，或改用证书可验证的地址后重试。",
+    "svnAdvice.retryLater": "请稍后重试。若持续失败，请检查网络连接、认证信息以及工作副本状态（可用 Cleanup 尝试修复）。",
     "commit.title": "提交变更",
     "commit.selectedFiles": "选中文件",
     "commit.committable": "可提交",
@@ -631,6 +656,11 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "error.title": "应用出现错误",
     "error.description": "抱歉，应用遇到了一个意外错误。请刷新页面重试。",
     "error.reload": "刷新重试",
+    "error.panelTitle": "此面板出现问题",
+    "error.panelDescription": "该面板渲染失败，其余界面不受影响。",
+    "error.dialogTitle": "此对话框出现问题",
+    "error.dialogDescription": "对话框渲染失败，其余界面不受影响。可重试重新打开。",
+    "error.retry": "重试",
     "operation.recent": "最近操作",
     "operation.history": "操作记录",
     "operation.current": "本次",
@@ -671,6 +701,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "ui.failed": "失败",
     "ui.warning": "警告",
     "ui.output": "输出",
+    "ui.advice": "建议",
     "ui.doubleClickDetail": "双击查看详情",
     "ui.retryPush": "重试 Push",
     "ui.collapse": "收起",
@@ -924,6 +955,14 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "status.downloadSlikSvn": "Download SlikSVN",
     "status.showAll": "Show all",
     "status.showLess": "Collapse",
+    "svnAdvice.installCli": "No svn command-line client found. TortoiseSVN's GUI can recognize working copies, but command-line operations need the SVN CLI: install SlikSVN, or re-run the TortoiseSVN installer and enable \"command line client tools\". Use the buttons below to open the download page.",
+    "svnAdvice.waitForOtherOperation": "The working copy is in use by another svn process (a previous operation may have been interrupted). Wait for it to finish and retry; if it is stuck, click Cleanup in the toolbar to release the lock.",
+    "svnAdvice.updateThenRetry": "The working copy is out of date and a newer revision exists on the server. Run Update first, then retry this operation.",
+    "svnAdvice.resolveConflict": "A tree conflict was detected (often caused by empty directories or an incomplete checkout). Run Cleanup or Force update to restore the directory, or right-click the conflicted item and choose Revert, then retry.",
+    "svnAdvice.runUpgrade": "The working copy format is too old for this svn client. Run svn upgrade on this directory, then retry.",
+    "svnAdvice.provideCredentials": "The repository requires authentication. Check the username and password (or saved credentials) and make sure the account can access this repository, then retry.",
+    "svnAdvice.trustCertificate": "The server certificate is not trusted. Verify its fingerprint and add it to the trusted list, or use a URL whose certificate can be validated, then retry.",
+    "svnAdvice.retryLater": "Please try again later. If it keeps failing, check the network connection, credentials, and working copy state (Cleanup may help).",
     "commit.title": "Commit Changes",
     "commit.selectedFiles": "Selected",
     "commit.committable": "Committable",
@@ -1034,6 +1073,11 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "error.title": "An error occurred",
     "error.description": "Sorry, the app encountered an unexpected error. Please reload the page.",
     "error.reload": "Reload",
+    "error.panelTitle": "This panel ran into a problem",
+    "error.panelDescription": "This panel failed to render. The rest of the app is unaffected.",
+    "error.dialogTitle": "This dialog ran into a problem",
+    "error.dialogDescription": "The dialog failed to render. The rest of the app is unaffected. Retry to reopen it.",
+    "error.retry": "Retry",
     "operation.recent": "Recent operations",
     "operation.history": "Operation history",
     "operation.current": "Current",
@@ -1074,6 +1118,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "ui.failed": "Failed",
     "ui.warning": "Warning",
     "ui.output": "Output",
+    "ui.advice": "Suggested action",
     "ui.doubleClickDetail": "Double-click for details",
     "ui.retryPush": "Retry Push",
     "ui.collapse": "Collapse",
@@ -1262,6 +1307,23 @@ export function createTranslator(language: AppLanguage) {
 }
 
 export type Translator = ReturnType<typeof createTranslator>;
+
+const SVN_ADVICE_KEYS: Record<SvnAdvice, TranslationKey> = {
+  installCli: "svnAdvice.installCli",
+  waitForOtherOperation: "svnAdvice.waitForOtherOperation",
+  updateThenRetry: "svnAdvice.updateThenRetry",
+  resolveConflict: "svnAdvice.resolveConflict",
+  runUpgrade: "svnAdvice.runUpgrade",
+  provideCredentials: "svnAdvice.provideCredentials",
+  trustCertificate: "svnAdvice.trustCertificate",
+  retryLater: "svnAdvice.retryLater",
+};
+
+/** Rust 端 advice 机器码 → 当前语言文案；没有建议（或后端版本较旧）时返回 null */
+export function svnAdviceText(t: Translator, advice: string | null | undefined): string | null {
+  const key = SVN_ADVICE_KEYS[advice as SvnAdvice];
+  return key ? t(key) : null;
+}
 
 export function applyDocumentLanguage(language: AppLanguage) {
   document.documentElement.lang = language;

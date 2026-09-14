@@ -1,3 +1,4 @@
+use crate::svn::error::{SvnAdvice, SvnError};
 use serde::{Deserialize, Serialize};
 
 // ── Repository / Detection ────────────────────────────────────────────────
@@ -112,8 +113,7 @@ pub struct RepositoryStatusSummary {
     pub conflicted: usize,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct RepositoryStatus {
     pub repository_id: i64,
     pub vcs_type: String,
@@ -127,8 +127,7 @@ pub struct RepositoryStatus {
     pub changes: Vec<ChangeItem>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct OperationResult {
     pub operation: String,
     pub vcs_type: String,
@@ -137,6 +136,100 @@ pub struct OperationResult {
     pub output: String,
     pub warning: Option<String>,
     pub missing_svn_cli: bool,
+}
+
+// `warning` 只承载原始诊断文本，下一步建议由 `advice` 承载（前端按机器码查 i18n）。
+// `advice` 在序列化时按 SVN 错误分类算出而不是存成字段：OperationResult 的构造点分布在
+// utils / git / ignore / startup / svn 多个模块，新增必填字段会同时破坏它们，
+// 序列化期计算则保证任何构造点都不会漏掉建议。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OperationResultWire<'a> {
+    operation: &'a str,
+    vcs_type: &'a str,
+    success: bool,
+    summary: &'a str,
+    output: &'a str,
+    warning: &'a Option<String>,
+    missing_svn_cli: bool,
+    advice: Option<&'static str>,
+}
+
+impl Serialize for OperationResult {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        OperationResultWire {
+            operation: &self.operation,
+            vcs_type: &self.vcs_type,
+            success: self.success,
+            summary: &self.summary,
+            output: &self.output,
+            warning: &self.warning,
+            missing_svn_cli: self.missing_svn_cli,
+            advice: svn_advice(&self.vcs_type, self.missing_svn_cli, self.warning.as_deref()),
+        }
+        .serialize(serializer)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepositoryStatusWire<'a> {
+    repository_id: i64,
+    vcs_type: &'a str,
+    clean: bool,
+    busy: bool,
+    warning: &'a Option<String>,
+    missing_svn_cli: bool,
+    advice: Option<&'static str>,
+    summary: &'a RepositoryStatusSummary,
+    changes: &'a [ChangeItem],
+}
+
+impl Serialize for RepositoryStatus {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        RepositoryStatusWire {
+            repository_id: self.repository_id,
+            vcs_type: &self.vcs_type,
+            clean: self.clean,
+            busy: self.busy,
+            warning: &self.warning,
+            missing_svn_cli: self.missing_svn_cli,
+            advice: svn_advice(&self.vcs_type, self.missing_svn_cli, self.warning.as_deref()),
+            summary: &self.summary,
+            changes: &self.changes,
+        }
+        .serialize(serializer)
+    }
+}
+
+/// Git 的错误文本与 svn 分类无关，只对 svn / mixed 结果给建议。
+fn svn_advice(
+    vcs_type: &str,
+    missing_svn_cli: bool,
+    warning: Option<&str>,
+) -> Option<&'static str> {
+    // svn.exe 缺失在 spawn 阶段就失败，没有 `E` 错误码可分类，以该字段为准。
+    if missing_svn_cli {
+        return Some(advice_name(SvnAdvice::InstallCli));
+    }
+    if !matches!(vcs_type, "svn" | "mixed") {
+        return None;
+    }
+    Some(advice_name(SvnError::classify(warning?).kind.advice()))
+}
+
+/// `SvnAdvice` 的稳定英文名，前端按它查文案，改动即破坏契约。
+fn advice_name(advice: SvnAdvice) -> &'static str {
+    match advice {
+        SvnAdvice::InstallCli => "installCli",
+        SvnAdvice::WaitForOtherOperation => "waitForOtherOperation",
+        SvnAdvice::UpdateThenRetry => "updateThenRetry",
+        SvnAdvice::ResolveConflict => "resolveConflict",
+        SvnAdvice::RunUpgrade => "runUpgrade",
+        SvnAdvice::ProvideCredentials => "provideCredentials",
+        SvnAdvice::TrustCertificate => "trustCertificate",
+        SvnAdvice::RetryLater => "retryLater",
+    }
 }
 
 // ── Startup ───────────────────────────────────────────────────────────────
@@ -342,4 +435,64 @@ pub struct CloneProgressStats {
     pub files: u32,
     pub size_mb: Option<f64>,
     pub speed_kbps: Option<f64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed_svn(warning: Option<&str>) -> OperationResult {
+        OperationResult {
+            operation: "update".into(),
+            vcs_type: "svn".into(),
+            success: false,
+            summary: "SVN 更新失败".into(),
+            output: String::new(),
+            warning: warning.map(str::to_string),
+            missing_svn_cli: false,
+        }
+    }
+
+    #[test]
+    fn serializes_contract_keys_in_camel_case() {
+        let json = serde_json::to_value(failed_svn(Some("svn: E155004: locked"))).unwrap();
+        for key in [
+            "operation",
+            "vcsType",
+            "success",
+            "summary",
+            "output",
+            "warning",
+            "missingSvnCli",
+            "advice",
+        ] {
+            assert!(json.get(key).is_some(), "缺少字段 {key}");
+        }
+    }
+
+    #[test]
+    fn advice_comes_from_error_code_not_prose() {
+        // 中文 locale 下散文不可用，错误码才是判据
+        let json = serde_json::to_value(failed_svn(Some("svn: E155004: 请执行“svn cleanup”"))).unwrap();
+        assert_eq!(json["advice"], "waitForOtherOperation");
+
+        let json = serde_json::to_value(failed_svn(Some("svn: E155036: working copy too old"))).unwrap();
+        assert_eq!(json["advice"], "runUpgrade");
+    }
+
+    #[test]
+    fn missing_cli_wins_over_text_classification() {
+        let mut result = failed_svn(Some("未找到 svn 命令行客户端"));
+        result.missing_svn_cli = true;
+        assert_eq!(serde_json::to_value(result).unwrap()["advice"], "installCli");
+    }
+
+    #[test]
+    fn advice_is_null_without_warning_or_for_git() {
+        assert!(serde_json::to_value(failed_svn(None)).unwrap()["advice"].is_null());
+
+        let mut git_result = failed_svn(Some("fatal: not a git repository"));
+        git_result.vcs_type = "git".into();
+        assert!(serde_json::to_value(git_result).unwrap()["advice"].is_null());
+    }
 }

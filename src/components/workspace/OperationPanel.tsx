@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { OperationResult, OperationLog } from "../../lib/api";
+import { svnAdviceText } from "../../lib/i18n";
 import type { Translator } from "../../lib/i18n";
 import { getVcsLabels } from "../../lib/constants";
 import { Button } from "../ui/button";
@@ -49,6 +50,7 @@ export function OperationDetailModal({ data, open, onClose, t }: { data: DetailS
   const success = data.kind === "result" ? data.result.success : data.log.success;
   const output = data.kind === "result" ? data.result.output : data.log.output;
   const warning = data.kind === "result" ? data.result.warning : data.log.warning;
+  const adviceText = svnAdviceText(t, data.kind === "result" ? data.result.advice : null);
   const ts = data.kind === "result" ? data.timestamp : data.log.createdAt;
 
   return (
@@ -65,6 +67,12 @@ export function OperationDetailModal({ data, open, onClose, t }: { data: DetailS
           <span className={`status-pill ${success ? "success" : "failed"}`}>{success ? t("ui.success") : t("ui.failed")}</span>
           {ts ? <time>{ts}</time> : null}
         </div>
+        {adviceText ? (
+          <div className="operation-detail-warning">
+            <strong>{t("ui.advice")}</strong>
+            <p>{adviceText}</p>
+          </div>
+        ) : null}
         {warning ? (
           <div className="operation-detail-warning">
             <strong>{t("ui.warning")}</strong>
@@ -134,7 +142,7 @@ export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDo
 
       {svnCliFailure ? (
         <div className="hint">
-          <p>{svnCliFailure.warning ?? t("status.checkUnavailable")}</p>
+          <p>{svnAdviceText(t, svnCliFailure.advice) ?? svnCliFailure.warning ?? t("status.checkUnavailable")}</p>
           <div className="hint-actions">
             <Button variant="secondary" onClick={() => onOpenSvnDownload("tortoise")}>{t("status.downloadTortoise")}</Button>
             <Button variant="secondary" onClick={() => onOpenSvnDownload("sliksvn")}>{t("status.downloadSlikSvn")}</Button>
