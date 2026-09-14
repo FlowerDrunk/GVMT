@@ -152,31 +152,62 @@ export function CommandBar({
   async function handleGitFetch() {
     if (!selectedRepository) return;
     setIsFetching(true);
-    try { const r = await gitFetch(selectedRepository.id); onOperationResult(r); } finally { setIsFetching(false); }
+    try {
+      onOperationResult(await gitFetch(selectedRepository.id));
+    } catch (error) {
+      // 异常没有 OperationResult，构造一条走统一的失败上报
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "fetch", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    } finally {
+      setIsFetching(false);
+    }
   }
 
   async function handleStashPush() {
     if (!selectedRepository) return;
-    const r = await gitStashPush(selectedRepository.id);
-    onOperationResult(r); onStashChanged(); setIsStashMenuOpen(false);
+    try {
+      onOperationResult(await gitStashPush(selectedRepository.id));
+      onStashChanged(); setIsStashMenuOpen(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "stash", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    }
   }
 
   async function handleStashPop() {
     if (!selectedRepository) return;
-    const r = await gitStashPop(selectedRepository.id);
-    onOperationResult(r); onStashChanged(); setIsStashMenuOpen(false);
+    try {
+      onOperationResult(await gitStashPop(selectedRepository.id));
+      onStashChanged(); setIsStashMenuOpen(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "stash", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    }
   }
 
   async function handleStashDrop(index: number) {
     if (!selectedRepository) return;
-    onOperationResult(await gitStashDrop(selectedRepository.id, index));
-    onStashChanged();
+    try {
+      onOperationResult(await gitStashDrop(selectedRepository.id, index));
+      onStashChanged();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "stash", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    }
   }
 
   async function handleOpenGitLog() {
     if (!selectedRepository) return;
     setIsLogOpen(true); setIsLogLoading(true);
-    try { setLogs(await gitLog(selectedRepository.id, 20)); } finally { setIsLogLoading(false); }
+    try {
+      setLogs(await gitLog(selectedRepository.id, 20));
+    } catch (error) {
+      // 异常没有 OperationResult，构造一条走统一的失败上报
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "log", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    } finally {
+      setIsLogLoading(false);
+    }
   }
 
   async function handleSvnCleanup() {
@@ -204,7 +235,13 @@ export function CommandBar({
     try {
       const entries = await svnLog(selectedRepository.id, 20);
       setLogs(entries.map((e) => ({ hash: `r${e.revision}`, author: e.author, date: e.date, message: e.message })));
-    } finally { setIsLogLoading(false); }
+    } catch (error) {
+      // 异常没有 OperationResult，构造一条走统一的失败上报
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "log", vcsType: selectedRepository.vcsType, success: false, summary: message, output: message, warning: message, missingSvnCli: false });
+    } finally {
+      setIsLogLoading(false);
+    }
   }
 
   useEffect(() => {
