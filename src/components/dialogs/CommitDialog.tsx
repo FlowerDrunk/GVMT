@@ -105,9 +105,11 @@ export const CommitDialog = memo(function CommitDialog({
     if (!repositoryId) { setHooks([]); return; }
     try {
       const data = await getCommitHooks(repositoryId);
-      setHooks(data);
-      const pre = data.find((h) => h.hookType === "pre-commit");
-      const post = data.find((h) => h.hookType === "post-commit");
+      // hooks.find 在 render 中使用，畸形响应若直接入 state 会整树崩到错误边界
+      const list = Array.isArray(data) ? data : [];
+      setHooks(list);
+      const pre = list.find((h) => h.hookType === "pre-commit");
+      const post = list.find((h) => h.hookType === "post-commit");
       setPreEnabled(pre?.enabled ?? false);
       setPreShell(pre?.shell ?? "cmd");
       setPreScript(pre?.script ?? "");

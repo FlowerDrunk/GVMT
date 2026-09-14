@@ -3,7 +3,7 @@ use crate::db::{database_path_fallback, normalize_existing_path, path_to_display
 use crate::models::{DetectedRepository, OperationResult, StartupContext};
 use crate::svn;
 use rusqlite::{params, Connection, OptionalExtension};
-use std::{env, fs};
+use std::{env, fs, time::Duration};
 use std::sync::{Mutex, OnceLock};
 
 static STARTUP_CONTEXT: OnceLock<Mutex<Option<StartupContext>>> = OnceLock::new();
@@ -216,7 +216,8 @@ fn exec_cli_status(path: Option<String>, use_json: bool) {
     }
 
     // Fall back to svn status
-    if let Ok(output) = run_command(["svn", "status", &repo_path_str]) {
+    let status_args = vec!["status".to_string(), repo_path_str];
+    if let Ok(output) = run_svn_text(&status_args, svn::cli::TIMEOUT_READ) {
         if use_json {
             let changes: Vec<serde_json::Value> = output
                 .lines()
@@ -410,7 +411,8 @@ fn do_update_repository(path: &str) -> Result<String, String> {
             }]
         }
         "svn" => {
-            let update_out = run_command(["svn", "update", path])?;
+            let update_args = vec!["update".to_string(), path.to_string()];
+            let update_out = run_svn_text(&update_args, svn::cli::TIMEOUT_WRITE)?;
             vec![OperationResult {
                 operation: "update".to_string(),
                 vcs_type: "svn".to_string(),
@@ -500,4 +502,10 @@ fn detect_repository_impl(path: String) -> Result<DetectedRepository, String> {
         remote_url,
         branch_or_revision,
     })
+}
+
+/// `cli::run_svn` 的薄封装：失败按 E 错误码分类后转成 String。
+fn run_svn_text(args: &[String], timeout: Duration) -> Result<String, String> {
+    let output = svn::cli::run_svn(args, timeout).map_err(String::from)?;
+    Ok(output.into_result().map_err(String::from)?.stdout)
 }

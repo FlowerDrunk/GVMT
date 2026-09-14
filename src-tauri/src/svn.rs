@@ -3,7 +3,7 @@ pub mod error;
 pub mod lock;
 pub mod status;
 
-use crate::command_exec::{new_command, os_str_to_string, run_command, run_command_args};
+use crate::command_exec::os_str_to_string;
 use tauri::Emitter;
 use crate::file_browser::normalize_relative_path;
 use crate::models::{BranchInfo, ChangeItem, CloneProgressStats, CommitFileRequest, OperationResult, SvnMetadata};
@@ -11,7 +11,6 @@ use crate::utils::{failed_operation, success_operation};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -23,7 +22,7 @@ static SVNIGNORE_CACHE: OnceLock<Mutex<HashMap<String, (Option<SystemTime>, Arc<
     OnceLock::new();
 
 pub fn svn_info(path: &str) -> Result<String, String> {
-    run_command(["svn", "info", path])
+    run_svn_text(&svn_args(&["info", path]), cli::TIMEOUT_READ)
 }
 
 pub fn detect_svn_metadata(
@@ -31,7 +30,7 @@ pub fn detect_svn_metadata(
     repository_path: &Path,
 ) -> Result<SvnMetadata, String> {
     // Try to get HEAD revision from server first (network required)
-    let head_revision = run_command(["svn", "info", "-r", "HEAD", path])
+    let head_revision = run_svn_text(&svn_args(&["info", "-r", "HEAD", path]), cli::TIMEOUT_READ)
         .ok()
         .and_then(|info| parse_svn_info_item(&info, "Revision"));
 
@@ -65,7 +64,7 @@ pub fn svn_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
         Ok(entries) => entries,
         Err(error) if error.is_locked() => {
             // 锁冲突时清理一次再试。绝不重建工作副本 —— 成因是并发，不是元数据损坏。
-            let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
+            let _ = cli::run_svn(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ);
             status::fetch_status_entries(path).map_err(String::from)?
         }
         Err(error) => return Err(error.into()),
@@ -268,7 +267,7 @@ pub fn svn_file_diff(root_path: &str, relative_path: &str) -> Result<String, Str
     let target_path =
         Path::new(root_path).join(relative_path.replace('/', std::path::MAIN_SEPARATOR_STR));
     let target = os_str_to_string(target_path.as_os_str());
-    let diff = run_command(["svn", "diff", &target])?;
+    let diff = run_svn_text(&svn_args(&["diff", &target]), cli::TIMEOUT_READ)?;
     Ok(if diff.trim().is_empty() {
         "当前文件没有可展示的 SVN diff，可能是仅属性变化或文件内容尚未加入版本控制。".to_string()
     } else {
@@ -304,7 +303,7 @@ pub fn svn_commit_result(
     for chunk in chunk_arguments(add_paths) {
         let mut args = vec!["add".to_string()];
         args.extend(chunk);
-        if let Err(error) = run_command_args("svn", &args) {
+        if let Err(error) = run_svn_output(&args, cli::TIMEOUT_WRITE) {
             return failed_operation("commit", "svn", svn_failure_warning("add", &error), false);
         }
     }
@@ -317,14 +316,14 @@ pub fn svn_commit_result(
         }
     }
 
-    match run_command_args("svn", &commit_args) {
+    match run_svn_text(&commit_args, cli::TIMEOUT_WRITE) {
         Ok(output) => success_operation("commit", "svn", "SVN 提交完成", output),
         Err(error) => {
             // E155011: file is out of date — need to update first, then retry
             if is_svn_out_of_date_error(&error) {
                 match svn_update_for_commit(root_path) {
                     Ok(update_output) => {
-                        let result = run_command_args("svn", &commit_args);
+                        let result = run_svn_text(&commit_args, cli::TIMEOUT_WRITE);
                         match result {
                             Ok(commit_output) => {
                                 let combined = format!("[自动更新]\n{update_output}\n\n[提交]\n{commit_output}");
@@ -366,14 +365,16 @@ pub fn rebuild_svn_workdir(path: &str, remote_url: &str) -> Result<bool, String>
         return Ok(false);
     }
     // Checkout --depth empty to create .svn metadata only (fast, no file download)
-    crate::command_exec::run_command_args(
-        "svn",
-        &["checkout".into(), "--depth".into(), "empty".into(), remote_url.to_string(), path.to_string()],
+    run_svn_text(
+        &svn_args(&["checkout", "--depth", "empty", remote_url, path]),
+        cli::TIMEOUT_WRITE,
     )?;
     // Change ambient depth to infinity so subsequent update pulls all files
-    crate::command_exec::run_command_args(
-        "svn",
-        &["update".into(), "--accept".into(), "postpone".into(), "--non-interactive".into(), "--set-depth".into(), "infinity".into(), path.to_string()],
+    run_svn_text(
+        &svn_args(&[
+            "update", "--accept", "postpone", "--non-interactive", "--set-depth", "infinity", path,
+        ]),
+        cli::TIMEOUT_WRITE,
     )?;
     Ok(true)
 }
@@ -394,7 +395,7 @@ pub fn svn_update_result(path: &str, depth: Option<&str>) -> OperationResult {
         }
     }
     args.push(path.to_string());
-    match run_command_args("svn", &args) {
+    match run_svn_text(&args, cli::TIMEOUT_WRITE) {
         Ok(output) => {
             let summary = parse_svn_update_output(&output);
             let combined = match restore_output {
@@ -423,7 +424,7 @@ pub fn svn_update_result(path: &str, depth: Option<&str>) -> OperationResult {
         }
         Err(error) => {
             let missing_svn_cli = is_missing_svn_cli_error(&error);
-            let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
+            let _ = cli::run_svn(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ);
             try_cleanup_svn_workdir(path);
             OperationResult {
                 operation: "update".to_string(),
@@ -459,74 +460,60 @@ pub fn svn_update_streaming(
     }
     args.push(path.to_string());
 
-    let resolved = crate::command_exec::resolve_program("svn");
-    let mut child = match new_command(&resolved)
-        .args(&args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return OperationResult {
+    let line_emitter = app.clone();
+    let result = run_svn_streaming_for_repository(
+        app,
+        path,
+        &args,
+        cli::TIMEOUT_WRITE,
+        move |_, line| {
+            let _ = line_emitter.emit("svn-update-line", line);
+        },
+    );
+
+    match result {
+        Ok(output) if output.success => {
+            let summary = parse_svn_update_output(&output.stdout);
+            let combined = match restore_output {
+                Ok(ref r) if !r.is_empty() => format!("[恢复缺失项]\n{r}\n\n[更新]\n{}", output.stdout),
+                _ => output.stdout.clone(),
+            };
+            let restore_count = restore_output.as_ref().map_or(0, |r| r.lines().count());
+            // 同 svn_update_result：不依赖英文文案判断"已是最新"
+            let msg = match (summary.total, restore_count) {
+                (0, 0) => "SVN 更新完成（工作副本无变化）".to_string(),
+                (u, 0) => format!("SVN 更新完成（{} 项）", u),
+                (0, r) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
+                (u, r) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
+            };
+            OperationResult {
+                operation: "update".to_string(),
+                vcs_type: "svn".to_string(),
+                success: true,
+                summary: msg,
+                output: filter_svn_output(&combined),
+                warning: None,
+                missing_svn_cli: false,
+            }
+        }
+        failure => {
+            let (detail, partial_output) = match &failure {
+                Ok(output) => (output.diagnostic(), filter_svn_output(&output.stdout)),
+                Err(error) => (error.to_string(), String::new()),
+            };
+            let missing_svn_cli = is_missing_svn_cli_error(&detail);
+            // If the update was cancelled or failed, try to clean up the locked .svn
+            let _ = cli::run_svn(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ);
+            try_cleanup_svn_workdir(path);
+            OperationResult {
                 operation: "update".to_string(),
                 vcs_type: "svn".to_string(),
                 success: false,
-                summary: "SVN 更新启动失败".to_string(),
-                output: String::new(),
-                warning: Some(e.to_string()),
-                missing_svn_cli: false,
-            };
-        }
-    };
-
-    crate::command_exec::set_running_pid(child.id());
-
-    let stdout_handle = child.stdout.take().map(|p| spawn_pipe_reader(app.clone(), p));
-    let stderr_handle = child.stderr.take().map(|p| spawn_pipe_reader(app.clone(), p));
-
-    let full_output = stdout_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-    let stderr_output = stderr_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-
-    let status = child.wait().unwrap_or_default();
-    crate::command_exec::clear_running_pid();
-
-    if status.success() {
-        let summary = parse_svn_update_output(&full_output);
-        let combined = match restore_output {
-            Ok(ref r) if !r.is_empty() => format!("[恢复缺失项]\n{r}\n\n[更新]\n{full_output}"),
-            _ => full_output.clone(),
-        };
-        let restore_count = restore_output.as_ref().map_or(0, |r| r.lines().count());
-        // 同 svn_update_result：不依赖英文文案判断"已是最新"
-        let msg = match (summary.total, restore_count) {
-            (0, 0) => "SVN 更新完成（工作副本无变化）".to_string(),
-            (u, 0) => format!("SVN 更新完成（{} 项）", u),
-            (0, r) => format!("SVN 更新完成（恢复 {} 个缺失项）", r),
-            (u, r) => format!("SVN 更新完成（恢复 {} 个缺失项，更新 {} 项）", r, u),
-        };
-        OperationResult {
-            operation: "update".to_string(),
-            vcs_type: "svn".to_string(),
-            success: true,
-            summary: msg,
-            output: filter_svn_output(&combined),
-            warning: None,
-            missing_svn_cli: false,
-        }
-    } else {
-        let missing_svn_cli = is_missing_svn_cli_error(&stderr_output);
-        // If the update was cancelled or failed, try to clean up the locked .svn
-        let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
-        try_cleanup_svn_workdir(path);
-        OperationResult {
-            operation: "update".to_string(),
-            vcs_type: "svn".to_string(),
-            success: false,
-            summary: "SVN 更新失败".to_string(),
-            output: filter_svn_output(&full_output),
-            warning: Some(svn_failure_warning("更新", &stderr_output)),
-            missing_svn_cli,
+                summary: "SVN 更新失败".to_string(),
+                output: partial_output,
+                warning: Some(svn_failure_warning("更新", &detail)),
+                missing_svn_cli,
+            }
         }
     }
 }
@@ -614,7 +601,7 @@ pub fn svn_has_remote_updates(path: &str) -> Result<bool, String> {
         .ok()
         .and_then(|info| parse_svn_info_item(&info, "Revision"))
         .and_then(|r| r.parse::<i64>().ok());
-    let head_output = run_command(["svn", "info", "-r", "HEAD", path])?;
+    let head_output = run_svn_text(&svn_args(&["info", "-r", "HEAD", path]), cli::TIMEOUT_READ)?;
     let head_rev = parse_svn_info_item(&head_output, "Revision")
         .and_then(|r| r.parse::<i64>().ok());
     match (local_rev, head_rev) {
@@ -650,7 +637,7 @@ pub struct SvnRemoteDirectory {
 
 pub fn svn_remote_list(url: &str) -> Result<SvnRemoteDirectory, String> {
     // Use --xml for reliable parsing (svn list output has variable-width columns)
-    let output = run_command(["svn", "list", "--xml", url])?;
+    let output = run_svn_text(&svn_args(&["list", "--xml", url]), cli::TIMEOUT_READ)?;
 
     let mut entries: Vec<SvnRemoteEntry> = parse_svn_list_xml(&output);
     sort_svn_remote_entries(&mut entries);
@@ -737,7 +724,7 @@ fn sort_svn_remote_entries(entries: &mut [SvnRemoteEntry]) {
 }
 
 pub fn svn_remote_cat(url: &str) -> Result<String, String> {
-    run_command(["svn", "cat", url])
+    run_svn_text(&svn_args(&["cat", url]), cli::TIMEOUT_READ)
 }
 
 // ── SVN 分支操作 ──────────────────────────────────────────────────────────
@@ -746,16 +733,23 @@ fn svn_args(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_string()).collect()
 }
 
-fn run_svn_text(args: &[&str], timeout: Duration) -> Result<String, String> {
-    cli::run_svn(&svn_args(args), timeout)
+/// 旧 `run_command_args` 的等价物：失败按 E 错误码分类后转成 String。
+fn run_svn_output(args: &[String], timeout: Duration) -> Result<cli::SvnOutput, String> {
+    cli::run_svn(args, timeout)
         .map_err(String::from)?
         .into_result()
         .map_err(String::from)
-        .map(|output| output.stdout)
+}
+
+fn run_svn_text(args: &[String], timeout: Duration) -> Result<String, String> {
+    run_svn_output(args, timeout).map(|output| output.stdout)
 }
 
 pub fn svn_list_branches(path: &str) -> Result<Vec<BranchInfo>, String> {
-    let base_url = run_svn_text(&["info", "--show-item", "relative-url", path], cli::TIMEOUT_READ)?;
+    let base_url = run_svn_text(
+        &svn_args(&["info", "--show-item", "relative-url", path]),
+        cli::TIMEOUT_READ,
+    )?;
     let base_url = base_url.trim().to_string();
 
     let mut branches = vec![BranchInfo {
@@ -765,7 +759,7 @@ pub fn svn_list_branches(path: &str) -> Result<Vec<BranchInfo>, String> {
 
     // 列分支是尽力而为：仓库没有 branches 目录时只返回 trunk，不算失败
     let branches_url = format!("{}/../branches", base_url.trim_end_matches("/trunk"));
-    if let Ok(list) = run_svn_text(&["ls", &branches_url], cli::TIMEOUT_READ) {
+    if let Ok(list) = run_svn_text(&svn_args(&["ls", &branches_url]), cli::TIMEOUT_READ) {
         for line in list.lines() {
             let name = line.trim().trim_end_matches('/');
             if !name.is_empty() {
@@ -781,7 +775,7 @@ pub fn svn_list_branches(path: &str) -> Result<Vec<BranchInfo>, String> {
 }
 
 pub fn svn_switch(path: &str, branch: &str) -> Result<String, String> {
-    run_svn_text(&["switch", branch, path], cli::TIMEOUT_WRITE)
+    run_svn_text(&svn_args(&["switch", branch, path]), cli::TIMEOUT_WRITE)
 }
 
 // ── SVN wc.db helpers ─────────────────────────────────────────────────────
@@ -954,7 +948,7 @@ pub fn svn_revert(root_path: &str, relative_path: &str) -> OperationResult {
         Ok(p) => p,
         Err(e) => return failed_operation("revert", "svn", e, false),
     };
-    match run_command_args("svn", &["revert".into(), path]) {
+    match run_svn_text(&svn_args(&["revert", &path]), cli::TIMEOUT_READ) {
         Ok(output) => success_operation("revert", "svn", "SVN revert 完成", output),
         Err(error) => failed_operation("revert", "svn", svn_failure_warning("revert", &error), false),
     }
@@ -963,7 +957,7 @@ pub fn svn_revert(root_path: &str, relative_path: &str) -> OperationResult {
 // ── SVN Cleanup ───────────────────────────────────────────────────────────────
 
 pub fn svn_cleanup(root_path: &str) -> OperationResult {
-    match run_command(["svn", "cleanup", root_path]) {
+    match run_svn_text(&svn_args(&["cleanup", root_path]), cli::TIMEOUT_READ) {
         Ok(output) => success_operation("cleanup", "svn", "SVN cleanup 完成", output),
         Err(error) => failed_operation("cleanup", "svn", format!("SVN cleanup 失败：{error}"), false),
     }
@@ -971,41 +965,32 @@ pub fn svn_cleanup(root_path: &str) -> OperationResult {
 
 /// Streaming cleanup with progress output (cancellable).
 pub fn svn_cleanup_streaming(app: &tauri::AppHandle, path: &str) -> OperationResult {
-    let resolved = crate::command_exec::resolve_program("svn");
-    let mut child = match crate::command_exec::new_command(&resolved)
-        .args(&["cleanup".to_string(), path.to_string()])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return failed_operation("cleanup", "svn", e.to_string(), false);
+    let line_emitter = app.clone();
+    let result = run_svn_streaming_for_repository(
+        app,
+        path,
+        &svn_args(&["cleanup", path]),
+        cli::TIMEOUT_READ,
+        move |_, line| {
+            let _ = line_emitter.emit("svn-update-line", line);
+        },
+    );
+
+    match result {
+        Ok(output) if output.success => {
+            success_operation("cleanup", "svn", "SVN cleanup 完成", output.stdout)
         }
-    };
-
-    crate::command_exec::set_running_pid(child.id());
-
-    let stdout_handle = child.stdout.take().map(|p| spawn_pipe_reader(app.clone(), p));
-    let stderr_handle = child.stderr.take().map(|p| spawn_pipe_reader(app.clone(), p));
-
-    let output = stdout_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-    let stderr_output = stderr_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-
-    let status = child.wait().unwrap_or_default();
-    crate::command_exec::clear_running_pid();
-
-    if status.success() {
-        success_operation("cleanup", "svn", "SVN cleanup 完成", output)
-    } else {
-        // 旧实现在这里删掉 .svn 后仍然返回 success，用户看到"已修复"，
-        // 实际工作副本元数据已被清空，只能全量重新拉取。
-        let detail = if stderr_output.trim().is_empty() {
-            output.trim().to_string()
-        } else {
-            stderr_output.trim().to_string()
-        };
-        failed_operation("cleanup", "svn", format!("SVN cleanup 失败：{detail}"), false)
+        Ok(output) => {
+            // 旧实现在这里删掉 .svn 后仍然返回 success，用户看到"已修复"，
+            // 实际工作副本元数据已被清空，只能全量重新拉取。
+            failed_operation(
+                "cleanup",
+                "svn",
+                format!("SVN cleanup 失败：{}", output.diagnostic()),
+                false,
+            )
+        }
+        Err(error) => failed_operation("cleanup", "svn", format!("SVN cleanup 失败：{error}"), false),
     }
 }
 
@@ -1031,7 +1016,7 @@ pub fn svn_resolve_accept(root_path: &str, relative_path: &str, accept: &str) ->
         "theirs-full" => "接受服务器版本",
         _ => "标记已解决",
     };
-    match run_command_args("svn", &["resolve".into(), "--accept".into(), accept.into(), path]) {
+    match run_svn_text(&svn_args(&["resolve", "--accept", accept, &path]), cli::TIMEOUT_READ) {
         Ok(output) => {
             let summary = format!("SVN resolve ({label}) 完成");
             success_operation("resolve", "svn", &summary, output)
@@ -1044,7 +1029,7 @@ pub fn svn_resolve_accept(root_path: &str, relative_path: &str, accept: &str) ->
 
 /// Detect missing items from `svn status` output (lines starting with `!`).
 fn svn_missing_paths(root_path: &str) -> Vec<String> {
-    let output = match run_command(["svn", "status", root_path]) {
+    let output = match run_svn_text(&svn_args(&["status", root_path]), cli::TIMEOUT_READ) {
         Ok(o) => o,
         Err(_) => return Vec::new(),
     };
@@ -1079,7 +1064,7 @@ fn svn_restore_missing(root_path: &str) -> Result<String, String> {
     for chunk in chunk_arguments(absolute_paths) {
         let mut args = vec!["revert".to_string()];
         args.extend(chunk);
-        let output = run_command_args("svn", &args)?;
+        let output = run_svn_text(&args, cli::TIMEOUT_READ)?;
         if !combined.is_empty() {
             combined.push('\n');
         }
@@ -1103,25 +1088,41 @@ fn filter_svn_output(raw: &str) -> String {
         .join("\n")
 }
 
-// ── Pipe reader helper ─────────────────────────────────────────────────────
+// ── 流式执行 helper ────────────────────────────────────────────────────────
 
-/// Spawn a thread that reads lines from a pipe and emits them via Tauri events.
-/// Returns the join handle; call `.join()` to collect the full output string.
-fn spawn_pipe_reader(
-    app: tauri::AppHandle,
-    pipe: impl std::io::Read + Send + 'static,
-) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || {
-        let mut output = String::new();
-        let reader = std::io::BufReader::new(pipe);
-        for line in reader.lines() {
-            if let Ok(text) = line {
-                let _ = app.emit("svn-update-line", &text);
-                output.push_str(&text);
-                output.push('\n');
+/// 流式路径的调用方只传路径；按仓库取消需要 id，因此先按路径反查。
+/// 查不到（例如 checkout 期间仓库记录尚未落库）时退回不登记的流式执行。
+fn run_svn_streaming_for_repository<F>(
+    app: &tauri::AppHandle,
+    path: &str,
+    args: &[String],
+    timeout: Duration,
+    on_line: F,
+) -> Result<cli::SvnOutput, error::SvnError>
+where
+    F: Fn(bool, &str) + Send + Sync + 'static,
+{
+    match repository_id_for_path(app, path) {
+        Some(repository_id) => cli::run_svn_cancellable(repository_id, args, timeout, on_line),
+        None => cli::run_svn_streaming(args, timeout, on_line),
+    }
+}
+
+fn repository_id_for_path(app: &tauri::AppHandle, path: &str) -> Option<i64> {
+    let connection = crate::db::open_database(app).ok()?;
+    let mut candidates = vec![path.to_string()];
+    if let Ok(normalized) = crate::db::normalize_existing_path(path.to_string()) {
+        if let Ok(display) = crate::db::path_to_display_string(&normalized) {
+            if !candidates.contains(&display) {
+                candidates.push(display);
             }
         }
-        output
+    }
+    candidates.into_iter().find_map(|candidate| {
+        crate::db::find_repository_by_path(&connection, &candidate)
+            .ok()
+            .flatten()
+            .map(|repository| repository.id)
     })
 }
 
@@ -1130,33 +1131,25 @@ fn spawn_pipe_reader(
 /// Execute a single SVN step for the force-update pipeline, emitting output lines.
 fn svn_force_step(
     app: &tauri::AppHandle,
+    path: &str,
     args: &[String],
     label: &str,
+    timeout: Duration,
 ) -> Result<String, String> {
     let _ = app.emit("svn-update-line", &format!("── {label} ──"));
-    let resolved = crate::command_exec::resolve_program("svn");
-    let mut child = new_command(&resolved)
-        .args(args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let line_emitter = app.clone();
+    let output =
+        run_svn_streaming_for_repository(app, path, args, timeout, move |_, line| {
+            let _ = line_emitter.emit("svn-update-line", line);
+        })
+        .map_err(String::from)?;
 
-    crate::command_exec::set_running_pid(child.id());
-
-    let stdout_handle = child.stdout.take().map(|p| spawn_pipe_reader(app.clone(), p));
-    let stderr_handle = child.stderr.take().map(|p| spawn_pipe_reader(app.clone(), p));
-
-    let output = stdout_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-    let stderr_output = stderr_handle.map(|h| h.join().unwrap_or_default()).unwrap_or_default();
-
-    let status = child.wait().unwrap_or_default();
-    crate::command_exec::clear_running_pid();
-
-    if status.success() {
-        Ok(output)
+    if output.success {
+        Ok(output.stdout)
+    } else if output.stderr.trim().is_empty() {
+        Err(output.stdout)
     } else {
-        Err(if stderr_output.trim().is_empty() { output } else { stderr_output })
+        Err(output.stderr)
     }
 }
 
@@ -1165,9 +1158,15 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
     let mut combined = String::new();
 
     // 1. Cleanup — also remove unversioned & ignored items for a truly clean slate
-    match run_command_args("svn", &[
-        "cleanup".into(), "--remove-unversioned".into(), "--remove-ignored".into(), root_path.to_string(),
-    ]) {
+    match run_svn_text(
+        &svn_args(&[
+            "cleanup",
+            "--remove-unversioned",
+            "--remove-ignored",
+            root_path,
+        ]),
+        cli::TIMEOUT_READ,
+    ) {
         Ok(out) => {
             combined.push_str("[Cleanup]\n");
             combined.push_str(&out);
@@ -1179,7 +1178,7 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
     }
 
     // 2. Revert -R (recursive)
-    match run_command_args("svn", &["revert".into(), "-R".into(), root_path.to_string()]) {
+    match run_svn_text(&svn_args(&["revert", "-R", root_path]), cli::TIMEOUT_READ) {
         Ok(out) => {
             combined.push_str("[Revert -R]\n");
             combined.push_str(&out);
@@ -1203,7 +1202,7 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
         }
     }
     update_args.push(root_path.to_string());
-    match run_command_args("svn", &update_args) {
+    match run_svn_text(&update_args, cli::TIMEOUT_WRITE) {
         Ok(out) => {
             combined.push_str("[Update]\n");
             combined.push_str(&out);
@@ -1220,7 +1219,7 @@ pub fn svn_update_force(root_path: &str, depth: Option<&str>) -> OperationResult
         }
         Err(error) => {
             let missing_svn_cli = is_missing_svn_cli_error(&error);
-            let _ = run_command_args("svn", &["cleanup".into(), root_path.to_string()]);
+            let _ = cli::run_svn(&svn_args(&["cleanup", root_path]), cli::TIMEOUT_READ);
             try_cleanup_svn_workdir(root_path);
             OperationResult {
                 operation: "update".to_string(),
@@ -1244,9 +1243,18 @@ pub fn svn_update_force_streaming(
     let mut combined = String::new();
 
     // 1. Cleanup — also remove unversioned & ignored items for a truly clean slate
-    match svn_force_step(app, &[
-        "cleanup".into(), "--remove-unversioned".into(), "--remove-ignored".into(), path.to_string(),
-    ], "Cleanup") {
+    match svn_force_step(
+        app,
+        path,
+        &svn_args(&[
+            "cleanup",
+            "--remove-unversioned",
+            "--remove-ignored",
+            path,
+        ]),
+        "Cleanup",
+        cli::TIMEOUT_READ,
+    ) {
         Ok(out) => {
             let label = "[Cleanup]\n";
             let _ = app.emit("svn-update-line", label);
@@ -1263,7 +1271,13 @@ pub fn svn_update_force_streaming(
     }
 
     // 2. Revert -R
-    match svn_force_step(app, &["revert".into(), "-R".into(), path.to_string()], "Revert -R") {
+    match svn_force_step(
+        app,
+        path,
+        &svn_args(&["revert", "-R", path]),
+        "Revert -R",
+        cli::TIMEOUT_READ,
+    ) {
         Ok(out) => {
             let label = "[Revert -R]\n";
             let _ = app.emit("svn-update-line", label);
@@ -1272,7 +1286,7 @@ pub fn svn_update_force_streaming(
             combined.push_str("\n");
         }
         Err(e) => {
-            let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
+            let _ = cli::run_svn(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ);
             try_cleanup_svn_workdir(path);
             return OperationResult {
                 operation: "update".to_string(),
@@ -1299,7 +1313,7 @@ pub fn svn_update_force_streaming(
         }
     }
     update_args.push(path.to_string());
-    match svn_force_step(app, &update_args, "Update") {
+    match svn_force_step(app, path, &update_args, "Update", cli::TIMEOUT_WRITE) {
         Ok(out) => {
             let label = "[Update]\n";
             let _ = app.emit("svn-update-line", label);
@@ -1326,7 +1340,7 @@ pub fn svn_update_force_streaming(
         }
         Err(e) => {
             let missing_svn_cli = is_missing_svn_cli_error(&e);
-            let _ = run_command_args("svn", &["cleanup".into(), path.to_string()]);
+            let _ = cli::run_svn(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ);
             try_cleanup_svn_workdir(path);
             OperationResult {
                 operation: "update".to_string(),
@@ -1354,15 +1368,15 @@ pub fn is_svn_out_of_date_error(error: &str) -> bool {
 /// 等待交互输入，而 stdin 已被置空，结果只会是一个难以理解的失败；
 /// `--accept postpone` 则保证工作副本不会停在半交互状态让随后的提交误报。
 fn svn_update_for_commit(root_path: &str) -> Result<String, String> {
-    run_command_args(
-        "svn",
-        &[
-            "update".into(),
-            "--accept".into(),
-            "postpone".into(),
-            "--non-interactive".into(),
-            root_path.to_string(),
-        ],
+    run_svn_text(
+        &svn_args(&[
+            "update",
+            "--accept",
+            "postpone",
+            "--non-interactive",
+            root_path,
+        ]),
+        cli::TIMEOUT_WRITE,
     )
 }
 
@@ -1390,17 +1404,17 @@ pub struct SvnCommitLog {
 }
 
 pub fn svn_log(root_path: &str, max_count: usize) -> Result<Vec<SvnCommitLog>, String> {
-    let output = run_command_args(
-        "svn",
-        &[
-            "log".into(),
-            root_path.to_string(),
-            "-l".into(),
-            max_count.to_string(),
-            "-r".into(),
-            "HEAD:1".into(),
-            "--xml".into(),
-        ],
+    let output = run_svn_text(
+        &svn_args(&[
+            "log",
+            root_path,
+            "-l",
+            &max_count.to_string(),
+            "-r",
+            "HEAD:1",
+            "--xml",
+        ]),
+        cli::TIMEOUT_READ,
     )?;
 
     Ok(parse_svn_log_xml(&output))
@@ -1408,27 +1422,27 @@ pub fn svn_log(root_path: &str, max_count: usize) -> Result<Vec<SvnCommitLog>, S
 
 pub fn svn_show_detail(root_path: &str, revision: i64) -> Result<crate::git::CommitDetail, String> {
     // Get metadata via svn log -r <rev> in XML format
-    let log_output = run_command_args("svn", &[
-        "log".into(), root_path.to_string(),
-        "-r".into(), revision.to_string(),
-        "--xml".into(),
-    ])?;
+    let log_output = run_svn_text(
+        &svn_args(&["log", root_path, "-r", &revision.to_string(), "--xml"]),
+        cli::TIMEOUT_READ,
+    )?;
     let author = extract_xml_tag(&log_output, "author").unwrap_or_default();
     let date = extract_xml_tag(&log_output, "date").unwrap_or_default();
     let message = extract_xml_tag(&log_output, "msg").unwrap_or_default();
 
     // Get changed files via svn log -v
-    let verbose_output = run_command_args("svn", &[
-        "log".into(), root_path.to_string(),
-        "-v".into(), "-r".into(), revision.to_string(),
-        "--xml".into(),
-    ])?;
+    let verbose_output = run_svn_text(
+        &svn_args(&["log", root_path, "-v", "-r", &revision.to_string(), "--xml"]),
+        cli::TIMEOUT_READ,
+    )?;
     let files = parse_svn_log_verbose_paths(&verbose_output);
 
     // Get full diff
-    let diff = run_command_args("svn", &[
-        "diff".into(), "-c".into(), revision.to_string(), root_path.to_string(),
-    ]).unwrap_or_default();
+    let diff = run_svn_text(
+        &svn_args(&["diff", "-c", &revision.to_string(), root_path]),
+        cli::TIMEOUT_READ,
+    )
+    .unwrap_or_default();
 
     Ok(crate::git::CommitDetail {
         hash: format!("r{revision}"),
@@ -1602,40 +1616,15 @@ const MAX_POLL_INTERVAL: Duration = Duration::from_secs(15);
 const DIR_SCAN_ENTRY_BUDGET: usize = 50_000;
 
 fn run_single_update(app: &tauri::AppHandle, path: &str) -> (bool, String) {
-    let resolved = crate::command_exec::resolve_program("svn");
-    let args: Vec<String> = vec![
-        "update".into(), "--accept".into(), "postpone".into(), "--non-interactive".into(),
-        "--set-depth".into(), "infinity".into(), path.to_string(),
-    ];
-    let mut child = match crate::command_exec::new_command(&resolved)
-        .args(&args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => return (false, e.to_string()),
-    };
-
-    crate::command_exec::set_running_pid(child.id());
-
-    // Read stdout in a separate thread
-    let app_clone = app.clone();
-    let stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut output = String::new();
-        if let Some(out) = stdout {
-            let buf = std::io::BufReader::new(out);
-            for line in buf.lines() {
-                if let Ok(text) = line {
-                    let _ = app_clone.emit("clone-progress-line", &text);
-                    output.push_str(&text);
-                    output.push('\n');
-                }
-            }
-        }
-        output
-    });
+    let args: Vec<String> = svn_args(&[
+        "update",
+        "--accept",
+        "postpone",
+        "--non-interactive",
+        "--set-depth",
+        "infinity",
+        path,
+    ]);
 
     // 采样而非每秒全量扫描：全量 dir_size 在大仓库上会持续制造磁盘 I/O，
     // 采样间隔逐次翻倍（上限 MAX_POLL_INTERVAL），取消时最多多等 POLL_TICK。
@@ -1663,20 +1652,36 @@ fn run_single_update(app: &tauri::AppHandle, path: &str) -> (bool, String) {
         }
     });
 
-    let status = child.wait().unwrap_or_default();
-    crate::command_exec::clear_running_pid();
+    let line_emitter = app.clone();
+    let result = run_svn_streaming_for_repository(
+        app,
+        path,
+        &args,
+        cli::TIMEOUT_WRITE,
+        move |is_stderr, line| {
+            if !is_stderr {
+                let _ = line_emitter.emit("clone-progress-line", line);
+            }
+        },
+    );
+
     running.store(false, Ordering::Relaxed);
     let _ = poller.join();
-
-    let full_output = reader.join().unwrap_or_default();
-    let mut stderr_output = String::new();
-    if let Some(mut stderr) = child.stderr.take() { let _ = stderr.read_to_string(&mut stderr_output); }
-    let combined = if stderr_output.trim().is_empty() { full_output.clone() } else { format!("{full_output}\n{stderr_output}") };
 
     let final_stats = CloneProgressStats { files: 0, size_mb: Some(dir_size(path) as f64 / (1024.0 * 1024.0)), speed_kbps: None };
     let _ = app.emit("clone-progress-stats", &final_stats);
 
-    (status.success(), combined)
+    match result {
+        Ok(output) => {
+            let combined = if output.stderr.trim().is_empty() {
+                output.stdout.clone()
+            } else {
+                format!("{}\n{}", output.stdout, output.stderr)
+            };
+            (output.success, combined)
+        }
+        Err(error) => (false, error.to_string()),
+    }
 }
 
 fn build_checkout_result(success: bool, full_output: &str, path: &str) -> OperationResult {
@@ -1794,7 +1799,7 @@ pub fn try_cleanup_svn_workdir(path: &str) -> bool {
     if !svn_dir.exists() {
         return false;
     }
-    run_command_args("svn", &["cleanup".into(), path.to_string()]).is_ok()
+    run_svn_output(&svn_args(&["cleanup", path]), cli::TIMEOUT_READ).is_ok()
 }
 
 #[cfg(test)]

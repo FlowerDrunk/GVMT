@@ -100,7 +100,8 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
     if (!selectedRepository) { setScripts([]); return; }
     try {
       const data = await getQualityScripts(selectedRepository.id);
-      setScripts(data);
+      // scripts 在 render 中直接 .length / .map，畸形响应不能让整个应用白屏
+      setScripts(Array.isArray(data) ? data : []);
     } catch { /* ignore */ }
   }, [selectedRepository?.id]);
 

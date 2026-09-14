@@ -1,4 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+
+// Radix DialogContent 打开时带 150ms enter（zoom-in-95）动画：动画期间弹窗整体被
+// translate + scale，连续两次 boundingBox() 会落在不同动画帧上，读到的视觉矩形
+// 互相错位（实测 t=322ms 时 topBottom=307.96 > scrollTop=299.13，动画结束后
+// t=601ms 稳定为 topBottom=257.50 <= scrollTop=273.50）。
+// 几何断言必须在动画结束后测量，否则断言的是运动中的矩形而不是布局。
+async function waitForAnimations(locator: Locator) {
+  await locator.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
 
 // 共享 mock 数据
 const MOCK_REPOSITORIES = [
@@ -137,12 +149,13 @@ test("commit dialog select-all bar alignment is stable", async ({ page }) => {
   await expect(commitDialog).toBeVisible({ timeout: 5000 });
 
   // 固定顶部区（统计 + 筛选/全选栏）与可滚动文件列表
-  // 注意：该区域被 .commit-dialog 的 grid-template-rows 压成 0 高（见 src/styles.css:3550），
-  // 是真实产品缺陷，不是测试问题——修好 CSS 后本用例即通过。
+  // 对应 CSS：src/styles.css .commit-dialog 的 grid-template-rows 为
+  // auto auto minmax(0, 1fr) auto，与子元素顺序一致，顶栏不会被压成 0 高。
   const fixedTop = commitDialog.locator(".commit-fixed-top");
   const scrollArea = commitDialog.locator(".commit-scroll-area");
   await expect(fixedTop).toBeVisible();
   await expect(scrollArea).toBeVisible();
+  await waitForAnimations(commitDialog);
 
   // 布局回归：顶部栏完整留在弹窗内，且没有被滚动区挤上去
   const dialogBox = await commitDialog.boundingBox();
