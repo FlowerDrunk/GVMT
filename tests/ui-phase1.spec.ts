@@ -239,3 +239,56 @@ test("选中仓库后主区在各窗口宽度下都不出现横向滚动条", as
     expect(overflow, `窗口 ${width}px 时主区仍溢出 ${overflow}px`).toBeLessThanOrEqual(0);
   }
 });
+
+// 长地址必须是省略号截断（放不下就裁掉、末尾显示 …），而不是 overflow-x:auto 那套：
+// 后者会在行内挤出一条 4px 高的横向滚动条，看上去像多了一行。
+test("远端地址过长时以省略号截断，不再内嵌横向滚动条", async ({ page }) => {
+  await page.goto("/");
+  // Selection backup 是 mock 里远端地址最长的仓库（解码后约 400px，放不进 366px 的 dd）
+  await page.getByRole("button", { name: /Selection backup/ }).click();
+
+  const urlText = page.locator(".main-thread .remote-url-text");
+  await expect(urlText).toBeVisible();
+
+  const box = await urlText.evaluate((el) => {
+    const style = getComputedStyle(el);
+    // 用同字体的绝对定位探针量出文本的自然宽度：确认这条地址真的放不下，
+    // 否则省略号断言会毫无意义地通过
+    const probe = document.createElement("span");
+    probe.textContent = el.textContent ?? "";
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.whiteSpace = "nowrap";
+    probe.style.fontFamily = style.fontFamily;
+    probe.style.fontSize = style.fontSize;
+    probe.style.fontWeight = style.fontWeight;
+    probe.style.letterSpacing = style.letterSpacing;
+    el.parentElement!.appendChild(probe);
+    const naturalWidth = probe.getBoundingClientRect().width;
+    probe.remove();
+
+    return {
+      naturalWidth,
+      clientWidth: el.clientWidth,
+      textOverflow: style.textOverflow,
+      whiteSpace: style.whiteSpace,
+      overflowX: style.overflowX,
+    };
+  });
+
+  // 前提：这条地址确实放不下，否则后面三条断言会毫无意义地通过
+  expect(box.naturalWidth, "地址没超出容器宽度，这条用例测不到省略号").toBeGreaterThan(box.clientWidth + 1);
+  expect(box.whiteSpace).toBe("nowrap");
+  expect(box.textOverflow).toBe("ellipsis");
+  expect(box.overflowX).toBe("hidden");
+});
+
+// 图标按钮没有可见文字，可访问名只能来自 aria-label
+test("远端地址复制按钮提供可访问名", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+
+  const copyButton = page.locator(".main-thread .remote-url-copy");
+  await expect(copyButton).toBeVisible();
+  await expect(copyButton).toHaveAccessibleName("复制远端地址");
+});

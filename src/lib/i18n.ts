@@ -451,7 +451,8 @@ export type TranslationKey =
   | "summary.loading"
   | "summary.noCommits"
   // General
-  | "general.changedFiles";
+  | "general.changedFiles"
+  | "review.copyRemote";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
@@ -870,6 +871,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.loading": "加载中...",
     "summary.noCommits": "暂无提交记录",
     "general.changedFiles": "Changed files ({count})",
+    "review.copyRemote": "复制远端地址",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
@@ -1287,6 +1289,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.loading": "Loading...",
     "summary.noCommits": "No commits",
     "general.changedFiles": "Changed files ({count})",
+    "review.copyRemote": "Copy remote URL",
   },
 };
 

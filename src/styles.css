@@ -5664,22 +5664,10 @@ button.is-loading::after {
 }
 
 .remote-url-text {
-  overflow-x: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-  padding-bottom: 1px;
-}
-
-.remote-url-text::-webkit-scrollbar {
-  height: 4px;
-}
-.remote-url-text::-webkit-scrollbar-track {
-  background: transparent;
-}
-.remote-url-text::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: var(--scrollbar-thumb);
+  min-width: 0;
 }
 
 .remote-url-copy {

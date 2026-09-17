@@ -86,7 +86,7 @@ export function RepositorySummaryPanel({
             <MetaRow label={t("review.remote")}>
               <span className="remote-url-value" title={formatRemoteUrlForDisplay(selectedRepository.remoteUrl, t("repo.notDetected"))}>
                 <span className="remote-url-text">{formatRemoteUrlForDisplay(selectedRepository.remoteUrl, t("repo.notDetected"))}</span>
-                <CopyButton value={selectedRepository.remoteUrl ?? ""} title={t("ui.copyAddress")} />
+                <CopyButton value={selectedRepository.remoteUrl ?? ""} title={t("review.copyRemote")} />
               </span>
             </MetaRow>
             <MetaRow label={t("review.branch")}>
@@ -153,7 +153,7 @@ function CopyButton({ value, title }: { value: string; title: string }) {
     try { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
   }
   return (
-    <button type="button" className="remote-url-copy" onClick={handleCopy} title={title}>
+    <button type="button" className="remote-url-copy" onClick={handleCopy} aria-label={title} title={title}>
       {copied ? (
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
       ) : (
