@@ -196,3 +196,35 @@ test("工具栏状态灯的 ready 与 warning 变体解析出不同颜色", asyn
   expect(colors.warning).not.toBe(FALLBACK_DOT_COLOR);
   expect(colors.ready).not.toBe(colors.warning);
 });
+
+test("主区不出现横向滚动条", async ({ page }) => {
+  await page.goto("/");
+  const main = page.locator(".main-thread");
+  await expect(main).toBeVisible();
+  const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// 900 是 tauri.conf.json 的 minWidth：窗口缩到最小宽度时主区同样不能溢出
+test("窄窗口（900px）下主区不出现横向滚动条", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto("/");
+  const main = page.locator(".main-thread");
+  await expect(main).toBeVisible();
+  const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// 1261 是两栏布局下主区最窄的窗口宽度（>1260px 时 .workbench 切回「主区 + 侧栏」两栏），
+// 选中仓库后卡片 min-content（506px）超过主区可用宽度，隐式 auto 列被顶宽
+test("选中仓库后主区在 1261px 窗口下不出现横向滚动条", async ({ page }) => {
+  await page.setViewportSize({ width: 1261, height: 800 });
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+  const main = page.locator(".main-thread");
+  await expect(main).toBeVisible();
+  // 等卡片渲染出真实内容，否则量到的是空状态（min-content 只有 239px）
+  await expect(page.locator(".main-thread .meta-path")).toBeVisible();
+  const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
