@@ -867,6 +867,8 @@ async function behindCopy(page: Page) {
   const lang = await page.evaluate(() => document.documentElement.lang);
   const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
   return {
+    updateNow: t("notification.updateNow"),
+    // 共用键（更新通知浮层也用）：只用来确认两者文案确实不同，按钮断言才有分辨力
     update: t("notification.update"),
     notDetected: t("review.notDetected"),
     details: "服务器端有新的提交",
@@ -938,7 +940,8 @@ test("能算出落后版本数时提示带具体数字，点「更新」走更�
   await expect(bar.locator(".remote-behind-text"), "落后版本数不是两个版本号之差").toHaveText(copy.behind(588));
 
   const button = bar.locator(".remote-behind-update-btn");
-  await expect(button, "「立即更新」按钮的文案没有走 notification.update").toHaveText(copy.update);
+  expect(copy.updateNow, "两个键的文案相同，下面的按钮断言分辨不出用了哪个键").not.toBe(copy.update);
+  await expect(button, "按钮没有走这条提示专用的 notification.updateNow").toHaveText(copy.updateNow);
   expect(await readUpdateCalls(page), "还没点按钮就已经发出了更新命令，后面的断言会空转").toEqual([]);
 
   await button.click();

@@ -115,7 +115,7 @@ export function RepositorySummaryPanel({
                   : remoteBehind.details ?? t("notification.remoteUpdateAvailable")}
               </span>
               <button type="button" className="remote-behind-update-btn" onClick={() => onRemoteUpdate?.()}>
-                {t("notification.update")}
+                {t("notification.updateNow")}
               </button>
             </div>
           ) : null}

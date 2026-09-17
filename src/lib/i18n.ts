@@ -459,7 +459,8 @@ export type TranslationKey =
   | "activity.theme"
   | "review.workCopy"
   | "review.remoteLatest"
-  | "notification.behind";
+  | "notification.behind"
+  | "notification.updateNow";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
@@ -886,6 +887,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "review.workCopy": "工作副本",
     "review.remoteLatest": "仓库最新",
     "notification.behind": "落后远端 {count} 个版本",
+    "notification.updateNow": "立即更新",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
@@ -1311,6 +1313,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "review.workCopy": "Working copy",
     "review.remoteLatest": "Latest in remote",
     "notification.behind": "{count} revision(s) behind remote",
+    "notification.updateNow": "Update now",
   },
 };
 
