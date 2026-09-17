@@ -143,6 +143,25 @@ function AppContent() {
   const [isCloning, setIsCloning] = useState(false);
   const [commitResults, setCommitResults] = useState<OperationResult[] | null>(null);
   const [remoteBehind, setRemoteBehind] = useState<RemoteUpdateStatus | null>(null);
+  // 每次渲染同步「当前选中」的 id。落后检测是异步的，结果回来时必须与此刻的选中项比对，
+  // 不能与回调闭包里的值比对：发起查询那次渲染的闭包在切仓库后仍是旧 id，比对恒等、防护失效。
+  // 写在渲染期而不是 effect 里，是为了让新选中项在本次 commit 前就对防护可见。
+  const selectedRepoIdRef = useRef<number | undefined>(undefined);
+  selectedRepoIdRef.current = repo.selectedRepository?.id;
+
+  // 落后状态不能只写不清、也不能只清不写：更新后工作副本可能已追平（提示条该消失），
+  // 受限深度的更新也可能没真正追平（提示条该留下），只有重查结果能决定。
+  // 检测失败静默保留上一次结果，不打断用户正在做的事。
+  const refreshRemoteBehind = useCallback(async (repoId: number) => {
+    try {
+      const next = await checkRemoteUpdates(repoId);
+      if (selectedRepoIdRef.current !== repoId) return;
+      setRemoteBehind(next.hasUpdates ? next : null);
+    } catch {
+      /* 静默：检测失败不改变现状 */
+    }
+  }, []);
+
   const vcsLabels = useMemo(() => getVcsLabels(t), [t]);
   const handleCommitDialogClose = useCallback(() => {
     commit.setIsCommitDialogOpen(false);
@@ -231,8 +250,11 @@ function AppContent() {
       setStatus(msg);
     } finally {
       unlisten?.();
+      // 更新前先收起提示条只是即时反馈，最终状态由重查决定：
+      // 受限深度的更新不一定追平，直接留空会给出「已追平」的假象。
+      await refreshRemoteBehind(repoId);
     }
-  }, [repo.selectedRepository, updateProgress, statusHook.setOperationResults, operationHistory.addEntry, showOperationFailure, statusHook.loadRepositoryStatus, setStatus]);
+  }, [repo.selectedRepository, updateProgress, statusHook.setOperationResults, operationHistory.addEntry, showOperationFailure, statusHook.loadRepositoryStatus, setStatus, refreshRemoteBehind]);
 
   const ignore = useIgnoreRules({
     selectedRepository: repo.selectedRepository,
@@ -279,11 +301,9 @@ function AppContent() {
 
     const r = repo.selectedRepository;
     if (r && r.remoteUrl && r.pathExists) {
-      checkRemoteUpdates(r.id).then((status) => {
-        if (status.hasUpdates) setRemoteBehind(status);
-      }).catch(() => {});
+      void refreshRemoteBehind(r.id);
     }
-  }, [repo.selectedRepository?.id]);
+  }, [repo.selectedRepository?.id, refreshRemoteBehind]);
 
   async function handleCommitRepository(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -769,6 +789,7 @@ function AppContent() {
               await statusHook.handleUpdateRepository(settings.svnDepth);
             } finally {
               updateProgress.finishUpdate(repoId);
+              await refreshRemoteBehind(repoId);
             }
           }}
           onForceUpdateRepository={async () => {
@@ -805,6 +826,7 @@ function AppContent() {
               });
             } finally {
               updateProgress.finishUpdate(repoId);
+              await refreshRemoteBehind(repoId);
             }
           }}
           onOpenIgnoreDialog={ignore.handleOpenIgnoreDialog}

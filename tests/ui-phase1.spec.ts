@@ -63,8 +63,23 @@ test.beforeEach(async ({ page }) => {
       ],
     };
 
-    const invokeCalls = { update: [] as number[] };
+    const invokeCalls = { update: [] as number[], log: [] as string[] };
     (window as unknown as { __gvmtInvokeCalls: typeof invokeCalls }).__gvmtInvokeCalls = invokeCalls;
+
+    // 「落后」不是常量而是可变的后端事实，用例必须能控制它，否则「更新后提示条该消失」
+    // 这类断言无从写起。detailsAfterUpdate 是给「重查结果真的画上去了」用的：
+    // 设了它，更新之后的查询会换一句文案 —— 只断言「提示条还在」无法区分
+    // 「重查结果被渲染」与「旧状态压根没被清掉」。
+    // hasUpdatesByRepo / checkDelayMsByRepo 供「切走仓库后迟到的结果」用例按仓库定制。
+    const remoteUpdates = {
+      hasUpdates: true,
+      stayBehindAfterUpdate: false,
+      detailsAfterUpdate: null as string | null,
+      updated: false,
+      hasUpdatesByRepo: {} as Record<number, boolean>,
+      checkDelayMsByRepo: {} as Record<number, number>,
+    };
+    (window as unknown as { __gvmtRemoteUpdates: typeof remoteUpdates }).__gvmtRemoteUpdates = remoteUpdates;
 
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
@@ -113,12 +128,27 @@ test.beforeEach(async ({ page }) => {
                 },
                 changes,
               };
-            // 后端按 VCS 给不同文案（Git 是「远端有新的提交」），mock 里统一用 SVN 那句；
-            // hasUpdates 恒为真，落后提示条在所有用例里都会渲染
-            case "check_remote_updates":
-              return { hasUpdates: true, details: "服务器端有新的提交" };
+            // 后端按 VCS 给不同文案（Git 是「远端有新的提交」），mock 里统一用 SVN 那句
+            case "check_remote_updates": {
+              const checkId = args.id as number;
+              invokeCalls.log.push(`check:${checkId}`);
+              const delay = remoteUpdates.checkDelayMsByRepo[checkId] ?? 0;
+              if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+              invokeCalls.log.push(`check-done:${checkId}`);
+              return {
+                hasUpdates: remoteUpdates.hasUpdatesByRepo[checkId] ?? remoteUpdates.hasUpdates,
+                details:
+                  remoteUpdates.updated && remoteUpdates.detailsAfterUpdate
+                    ? remoteUpdates.detailsAfterUpdate
+                    : "服务器端有新的提交",
+              };
+            }
             case "update_repository":
               invokeCalls.update.push(args.id as number);
+              invokeCalls.log.push(`update:${args.id as number}`);
+              remoteUpdates.updated = true;
+              // 默认更新即追平；用例可要求后端「更新完仍报告落后」（受限深度的更新）
+              if (!remoteUpdates.stayBehindAfterUpdate) remoteUpdates.hasUpdates = false;
               return [];
             case "list_repository_files":
               return repositoryFiles;
@@ -885,6 +915,35 @@ async function readUpdateCalls(page: Page) {
   );
 }
 
+// mock bridge 还按调用顺序记账：只断言「提示条还在」是空转 ——
+// 旧状态压根没被清掉时提示条同样在。必须另外证明更新之后确实重查过。
+async function readInvokeLog(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { __gvmtInvokeCalls?: { log: string[] } }).__gvmtInvokeCalls?.log ?? [],
+  );
+}
+
+async function waitForCheckAfterUpdate(page: Page, repoId: number) {
+  await expect
+    .poll(
+      async () => {
+        const log = await readInvokeLog(page);
+        const updateAt = log.lastIndexOf(`update:${repoId}`);
+        const checkAt = log.lastIndexOf(`check:${repoId}`);
+        return updateAt >= 0 && checkAt > updateAt;
+      },
+      { message: "更新结束后没有重查落后状态（check_remote_updates 应当排在 update_repository 之后）" },
+    )
+    .toBe(true);
+}
+
+const toolbarUpdateButton = (page: Page) => page.locator(".command-actions .cmd-btn-accent");
+// 侧栏按名字排序（GVMT 在前），别拿 .repo-item 的下标当仓库 id 用
+const selectRepo = async (page: Page, name: string) => {
+  await page.locator(".repo-item").filter({ hasText: name }).click();
+  await expect(page.locator(".command-repo-name")).toHaveText(name);
+};
+
 test("落后提示渲染在仓库信息卡内，顶部不再有整条横幅", async ({ page }) => {
   await page.goto("/");
   await page.locator(".repo-item").first().click();
@@ -968,4 +1027,82 @@ test("算不出版本数时提示退化为后端文案，Git 仓库也不整条�
   await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
   await expect(behindBar(page), "算不出数量时整条提示被隐藏了").toBeVisible();
   await expect(behindBar(page).locator(".remote-behind-text")).toHaveText(copy.details);
+});
+
+/* ── 落后提示条在更新之后必须重查（工具栏「更新」/「强制更新」/提示条按钮）── */
+
+test("工具栏更新后后端不再报告有更新，落后提示条消失", async ({ page }) => {
+  await page.goto("/");
+  await selectRepo(page, "Selection backup");
+
+  const bar = behindBar(page);
+  // 前提：更新前提示条真的在（默认 mock 的查询报告落后），否则「消失」断言无从谈起
+  await expect(bar, "前提不成立：更新前就没有落后提示条").toBeVisible();
+
+  // 默认 mock：update_repository 成功后后端不再报告有更新（更新真的追平了）
+  await toolbarUpdateButton(page).click();
+  await expect.poll(() => readUpdateCalls(page), "点工具栏「更新」没有发出 update_repository（仓库 id 应为选中的 1）").toEqual([1]);
+  await waitForCheckAfterUpdate(page, 1);
+
+  await expect(bar, "工作副本已追平，提示条却还挂着「落后 N 个版本」——用户会以为更新没生效").toHaveCount(0);
+});
+
+test("更新后后端仍报告落后，提示条保留且显示的是重查结果", async ({ page }) => {
+  await page.goto("/");
+  // 受限深度的更新不一定真正追平：让后端更新完仍报告落后，并把更新之后的重查文案换掉
+  await page.evaluate(() => {
+    const script = (window as unknown as {
+      __gvmtRemoteUpdates: { stayBehindAfterUpdate: boolean; detailsAfterUpdate: string | null };
+    }).__gvmtRemoteUpdates;
+    script.stayBehindAfterUpdate = true;
+    script.detailsAfterUpdate = "服务器端仍有新的提交";
+  });
+  await selectRepo(page, "Selection backup");
+
+  const bar = behindBar(page);
+  await expect(bar.locator(".remote-behind-text"), "前提不成立：更新前就不报告落后").toHaveText("服务器端有新的提交");
+
+  await toolbarUpdateButton(page).click();
+  await expect.poll(() => readUpdateCalls(page), "点工具栏「更新」没有发出 update_repository（仓库 id 应为选中的 1）").toEqual([1]);
+  await waitForCheckAfterUpdate(page, 1);
+
+  await expect(bar, "更新后后端仍报告落后，提示条却被一并清掉了（放出「已追平」的假象）").toBeVisible();
+  await expect(
+    bar.locator(".remote-behind-text"),
+    "提示条显示的不是重查结果，而是更新前的旧状态残留",
+  ).toHaveText("服务器端仍有新的提交");
+});
+
+test("切走仓库后，上一个仓库迟到的落后检测不会写到新仓库上", async ({ page }) => {
+  // 仓库 1 的检测慢 2 秒且报告落后，仓库 2 立刻返回「不落后」。
+  // 结果回来时必须比对「此刻选中的是谁」—— 新加的调用点没有切仓库时清空兜底，
+  // 不比对就会把切走前那个仓库的落后状态挂到当前仓库上。
+  await page.addInitScript(() => {
+    const script = (window as unknown as {
+      __gvmtRemoteUpdates: {
+        hasUpdatesByRepo: Record<number, boolean>;
+        checkDelayMsByRepo: Record<number, number>;
+      };
+    }).__gvmtRemoteUpdates;
+    script.hasUpdatesByRepo[1] = true;
+    script.checkDelayMsByRepo[1] = 2000;
+    script.hasUpdatesByRepo[2] = false;
+  });
+  await page.goto("/");
+  // 启动时自动选中仓库 1（它的慢检测已经挂上路），这里切到 GVMT
+  await selectRepo(page, "GVMT");
+
+  // 前提：当前仓库自己的检测报告「不落后」，否则后面分不清提示条是谁写的
+  const bar = behindBar(page);
+  await expect(bar, "前提不成立：当前仓库自己的检测就报告落后").toHaveCount(0);
+
+  // 等仓库 1 那次慢检测真的返回（mock 记的完成标记），再给 React 一拍渲染
+  await expect
+    .poll(async () => (await readInvokeLog(page)).includes("check-done:1"), {
+      message: "仓库 1 的慢检测没有返回，用例会空转",
+    })
+    .toBe(true);
+  await page.waitForTimeout(300);
+
+  await expect(bar, "切走之后才回来的落后结果被写到了当前仓库上").toHaveCount(0);
 });
