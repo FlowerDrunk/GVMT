@@ -5,6 +5,7 @@ import type { ChangeTreeNode } from "../../lib/utils";
 import type { TreeViewNode } from "../shared/TreeView";
 import { TreeView } from "../shared/TreeView";
 import { ChangeBadge } from "../shared/ChangeBadge";
+import { EmptyState } from "../shared/EmptyState";
 import { Modal, ModalHeading } from "../shared/Modal";
 import { Button } from "../ui/button";
 
@@ -250,9 +251,7 @@ export const ChangesPane = memo(function ChangesPane({
               ))}
             </div>
           ) : (
-            <div className="changes-empty">
-              <p>{filterText.trim() ? t("changes.noMatch") : t("changes.noMatch")}</p>
-            </div>
+            <EmptyState title={t("changes.emptyNoMatch")} description={t("changes.filter")} compact />
           )
         ) : (
           filteredNodes.length > 0 ? (
@@ -290,15 +289,13 @@ export const ChangesPane = memo(function ChangesPane({
               />
             </div>
           ) : (
-            <div className="changes-empty">
-              <p>{filterText.trim() ? t("changes.noMatch") : t("changes.noMatch")}</p>
-            </div>
+            <EmptyState title={t("changes.emptyNoMatch")} description={t("changes.filter")} compact />
           )
         )
+      ) : repositoryStatus ? (
+        <EmptyState title={t("changes.emptyClean")} description={t("changes.emptyCleanHint")} compact />
       ) : (
-        <div className="changes-empty">
-          <p>{repositoryStatus ? t("changes.noMatch") : t("changes.notRefreshed")}</p>
-        </div>
+        <EmptyState title={t("changes.notRefreshed")} description={t("changes.emptyCleanHint")} compact />
       )}
 
       {repositoryStatus?.vcsType !== "svn" && (repositoryStatus?.vcsType === "git" || repositoryStatus?.vcsType === "mixed") ? (

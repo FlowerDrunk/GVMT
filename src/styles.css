@@ -1599,6 +1599,11 @@ textarea:focus {
   padding: 0;
 }
 
+/* 面板自身没有内边距（header 与列表各自内缩），空状态要自己让出同一条留白 */
+.changes-pane .empty-state {
+  padding: 0 14px;
+}
+
 .context-section {
   flex-shrink: 0;
   border-bottom: 1px solid var(--line-alpha);
@@ -1655,8 +1660,7 @@ textarea:focus {
   font-size: 13px;
 }
 
-.review-empty,
-.changes-empty {
+.review-empty {
   display: grid;
   place-content: center;
   min-height: 210px;
@@ -1670,8 +1674,7 @@ textarea:focus {
   margin: 0;
 }
 
-.review-empty p,
-.changes-empty p {
+.review-empty p {
   color: var(--subtle);
   font-size: 14px;
   margin: 8px 0 0;

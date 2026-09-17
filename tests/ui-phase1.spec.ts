@@ -357,3 +357,99 @@ test("右栏内不重复渲染面板标题", async ({ page }) => {
   // 面板内部不应再有自己的标题元素，标题只由 tab 承担
   await expect(page.locator(".changes-title")).toHaveCount(0);
 });
+
+/* ── Task 6: 空状态统一 ── */
+
+// 期望值取自应用自己的 i18n 表，避免用例把某一种语言的文案写死
+async function changesEmptyCopy(page: Page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  return {
+    clean: t("changes.emptyClean"),
+    noMatch: t("changes.emptyNoMatch"),
+    refreshStatus: t("command.refreshStatus"),
+  };
+}
+
+// 两种空状态的文案都只来自面板里那一个 .empty-state
+async function changesEmptyTitle(page: Page) {
+  const title = page.locator(".changes-pane .empty-state h3");
+  await expect(title).toHaveCount(1);
+  return (await title.textContent())?.trim() ?? "";
+}
+
+// 只包一层 tests 里已有的 mock bridge：把 get_repository_status 的返回改成空变更列表，
+// 让 ChangesPane 落到「仓库本身没有变更」那一支（不复制 bridge）
+async function stubEmptyRepositoryStatus(page: Page) {
+  await page.evaluate(() => {
+    type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
+    const host = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } };
+    const original = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      if (command !== "get_repository_status") return result;
+      return {
+        ...(result as Record<string, unknown>),
+        clean: true,
+        changes: [],
+        summary: { total: 0, added: 0, modified: 0, deleted: 0, untracked: 0, conflicted: 0 },
+      };
+    };
+  });
+}
+
+test("右栏「筛选无结果」与「仓库无变更」不是同一句空状态", async ({ page }) => {
+  await page.goto("/");
+  const empty = await changesEmptyCopy(page);
+  // 前提：默认 mock 有变更文件，否则第一次读到的就是「仓库无变更」，用例会空转
+  await expect(page.locator(".changes-pane .change-row").first()).toBeVisible();
+
+  await page.locator(".changes-pane input").fill("zzz-没有这个文件");
+  const noMatch = await changesEmptyTitle(page);
+
+  // 右栏自身没有内边距（header 与列表各自内缩），空状态必须自己让出这条留白，
+  // 否则文案会贴死在面板左边缘
+  const inset = await page.locator(".changes-pane .empty-state h3").evaluate((el) => {
+    const pane = el.closest(".changes-pane")!;
+    return el.getBoundingClientRect().left - pane.getBoundingClientRect().left;
+  });
+  expect(inset, "空状态文案贴死在面板左边缘").toBeGreaterThanOrEqual(8);
+
+  await page.locator(".changes-pane input").fill("");
+  await expect(page.locator(".changes-pane .change-row").first()).toBeVisible();
+
+  await stubEmptyRepositoryStatus(page);
+  await page.locator(`.command-bar button[aria-label="${empty.refreshStatus}"]`).click();
+  const clean = await changesEmptyTitle(page);
+
+  expect(noMatch, "两种空状态显示同一句话，用户无法区分").not.toBe(clean);
+  expect(noMatch).toBe(empty.noMatch);
+  expect(clean).toBe(empty.clean);
+});
+
+// .review-empty 与 .changes-empty 共用选择器列表，本任务只摘掉 .changes-empty 那一半。
+// .review-empty 只在「没有选中仓库」时渲染，正常流程走不到，所以挂探针量解析结果：
+// 一旦连它一起删掉，display / min-height 立刻退回 div 的默认值。
+test("删除 .changes-empty 后 .review-empty 的样式仍然生效", async ({ page }) => {
+  await page.goto("/");
+  const style = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.className = "review-empty";
+    probe.innerHTML = "<h3>标题</h3><p>描述</p>";
+    document.body.appendChild(probe);
+    const own = getComputedStyle(probe);
+    const heading = getComputedStyle(probe.querySelector("h3")!);
+    const result = {
+      display: own.display,
+      placeContent: own.placeContent,
+      minHeight: own.minHeight,
+      headingFontSize: heading.fontSize,
+    };
+    probe.remove();
+    return result;
+  });
+  expect(style.display).toBe("grid");
+  expect(style.placeContent).toBe("center");
+  expect(style.minHeight).toBe("210px");
+  expect(style.headingFontSize).toBe("16px");
+});

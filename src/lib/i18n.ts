@@ -452,7 +452,10 @@ export type TranslationKey =
   | "summary.noCommits"
   // General
   | "general.changedFiles"
-  | "review.copyRemote";
+  | "review.copyRemote"
+  | "changes.emptyClean"
+  | "changes.emptyCleanHint"
+  | "changes.emptyNoMatch";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
@@ -872,6 +875,9 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.noCommits": "暂无提交记录",
     "general.changedFiles": "Changed files ({count})",
     "review.copyRemote": "复制远端地址",
+    "changes.emptyClean": "工作区没有变更",
+    "changes.emptyCleanHint": "这里会列出改动的文件。",
+    "changes.emptyNoMatch": "没有匹配的文件",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
@@ -1290,6 +1296,9 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.noCommits": "No commits",
     "general.changedFiles": "Changed files ({count})",
     "review.copyRemote": "Copy remote URL",
+    "changes.emptyClean": "Working copy is clean",
+    "changes.emptyCleanHint": "Changed files will be listed here.",
+    "changes.emptyNoMatch": "No matching files",
   },
 };
 
