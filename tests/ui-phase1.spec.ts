@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { createTranslator, isAppLanguage } from "../src/lib/i18n";
 
 // 与 tests/app.spec.ts 相同的 mock Tauri bridge：让前端脱离 Rust 后端独立渲染
 test.beforeEach(async ({ page }) => {
@@ -291,4 +292,54 @@ test("远端地址复制按钮提供可访问名", async ({ page }) => {
   const copyButton = page.locator(".main-thread .remote-url-copy");
   await expect(copyButton).toBeVisible();
   await expect(copyButton).toHaveAccessibleName("复制远端地址");
+});
+
+/* ── Task 4: 工具栏纯图标按钮的可访问名 ── */
+
+// 同时含图标与文字的按钮靠 textContent 就有可访问名，不属于本用例范围
+async function readIconOnlyButtons(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".command-bar button"))
+      .filter((el) => el.querySelector("svg") && !(el.textContent ?? "").trim())
+      .map((el) => ({
+        label: el.getAttribute("aria-label"),
+        title: el.getAttribute("title"),
+        html: el.outerHTML.replace(/\s+/g, " ").slice(0, 140),
+      })),
+  );
+}
+
+// 期望值取自应用自己的 i18n 表，避免用例把某一种语言的文案写死
+async function commandBarLabels(page: Page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  return [t("command.refreshStatus"), t("command.log"), t("command.ignore"), t("command.openFolder"), t("activity.settings")];
+}
+
+// 断言读的是 aria-label 属性本身，而不是「算出来的可访问名」——
+// title 同样是合法的可访问名来源，用 toHaveAccessibleName 会被 title 兜底、永远通过。
+async function expectIconButtonsLabelled(page: Page, expected: string[], where: string) {
+  const buttons = await readIconOnlyButtons(page);
+  expect(buttons, `${where}：纯图标按钮数量与预期（刷新/历史/忽略/打开文件夹/设置）不符，用例会空转或漏测`).toHaveLength(5);
+  for (const button of buttons) {
+    expect(button.label, `${where}：纯图标按钮缺少 aria-label：${button.html}`).toBeTruthy();
+    expect(button.label, `${where}：aria-label 与 title 不同源：${button.html}`).toBe(button.title);
+  }
+  expect(buttons.map((button) => button.label).sort()).toEqual([...expected].sort());
+}
+
+test("工具栏纯图标按钮都带 aria-label", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".command-bar")).toBeVisible();
+  const expected = await commandBarLabels(page);
+
+  // 打开页面默认选中 mock 的第一个仓库（SVN），日志按钮走 handleOpenSvnLog 那一支
+  await expect(page.locator(".command-repo-name")).toHaveText("Selection backup");
+  await expectIconButtonsLabelled(page, expected, "SVN 仓库");
+
+  // 日志按钮是 git / svn 两支互斥三元，onClick 行为不同（handleOpenGitLog vs handleOpenSvnLog），
+  // 换一个 git 仓库才能覆盖另一支（仓库列表按名称排序，不能用 nth 定位）
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
+  await expectIconButtonsLabelled(page, expected, "Git 仓库");
 });

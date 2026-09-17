@@ -31,17 +31,17 @@ interface CommandBarProps {
 
 // ── SVG 图标 ──
 
-function RefreshIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>; }
-function CommitIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/></svg>; }
-function IgnoreIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>; }
-function FetchIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>; }
-function StashIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20M4 12l8 8 8-8"/></svg>; }
-function LogIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>; }
-function UpdateIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.3-9.8"/></svg>; }
-function CleanIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>; }
-function SettingsIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>; }
-function FolderIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>; }
-function ChevronDown() { return <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>; }
+function RefreshIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>; }
+function CommitIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/></svg>; }
+function IgnoreIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg>; }
+function FetchIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>; }
+function StashIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2v20M4 12l8 8 8-8"/></svg>; }
+function LogIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>; }
+function UpdateIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.3-9.8"/></svg>; }
+function CleanIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>; }
+function SettingsIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>; }
+function FolderIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>; }
+function ChevronDown() { return <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>; }
 
 export function CommandBar({
   selectedRepository,
@@ -309,22 +309,22 @@ export function CommandBar({
         ) : null}
 
         <div className="cmd-group">
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isLoading} onClick={onLoadRepositoryStatus} title={t("command.refreshStatus")}>
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isLoading} onClick={onLoadRepositoryStatus} aria-label={t("command.refreshStatus")} title={t("command.refreshStatus")}>
             <RefreshIcon />
           </button>
           {isGitRepo ? (
-            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenGitLog} title={t("command.log")}>
+            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenGitLog} aria-label={t("command.log")} title={t("command.log")}>
               <LogIcon />
             </button>
           ) : isSvnRepo ? (
-            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenSvnLog} title={t("command.log")}>
+            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenSvnLog} aria-label={t("command.log")} title={t("command.log")}>
               <LogIcon />
             </button>
           ) : null}
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isIgnoreLoading} onClick={onOpenIgnoreDialog} title={t("command.ignore")}>
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isIgnoreLoading} onClick={onOpenIgnoreDialog} aria-label={t("command.ignore")} title={t("command.ignore")}>
             <IgnoreIcon />
           </button>
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository?.path || !repoUsable} onClick={handleOpenExplorer} title={t("command.openFolder")}>
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository?.path || !repoUsable} onClick={handleOpenExplorer} aria-label={t("command.openFolder")} title={t("command.openFolder")}>
             <FolderIcon />
           </button>
         </div>
@@ -361,7 +361,7 @@ export function CommandBar({
           </button>
         </div>
 
-        <button className="cmd-btn cmd-icon-only" type="button" onClick={onOpenSettings} title={t("activity.settings")}>
+        <button className="cmd-btn cmd-icon-only" type="button" onClick={onOpenSettings} aria-label={t("activity.settings")} title={t("activity.settings")}>
           <SettingsIcon />
         </button>
       </div>
