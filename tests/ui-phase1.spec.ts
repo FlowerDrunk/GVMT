@@ -220,17 +220,22 @@ test("窄窗口（900px）下主区不出现横向滚动条", async ({ page }) =
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-// 1261 是两栏布局下主区最窄的窗口宽度（>1260px 时 .workbench 切回「主区 + 侧栏」两栏），
-// 选中仓库后卡片 min-content（506px）超过主区可用宽度，隐式 auto 列被顶宽。
-// 余量只有 3px，绑定当前卡片内边距与 mock 数据：若这条失败，先确认是卡片 padding /
-// mock 变化导致的数据漂移，还是真的回归。
-test("选中仓库后主区在 1261px 窗口下不出现横向滚动条", async ({ page }) => {
-  await page.setViewportSize({ width: 1261, height: 800 });
+// 主区在任何窗口宽度下都不该被卡片内容顶出横向滚动条。
+// 1261 是两栏布局下主区最窄的宽度（>1260px 时 .workbench 才切回「主区 + 侧栏」两栏），
+// 也是余量最小的已知临界点，必须留在列表里；其余宽度覆盖 minWidth(900)、
+// 单栏/两栏两种布局与常见桌面尺寸。
+// 页面只加载一次、仓库只选一次，循环里只改视口，避免每个宽度重复 goto。
+test("选中仓库后主区在各窗口宽度下都不出现横向滚动条", async ({ page }) => {
   await page.goto("/");
   await page.locator(".repo-item").first().click();
   const main = page.locator(".main-thread");
   await expect(main).toBeVisible();
+  // 等卡片渲染出真实内容，否则量到的是空状态（min-content 只有 239px）
   await expect(page.locator(".main-thread .meta-path")).toBeVisible();
-  const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+
+  for (const width of [900, 1100, 1200, 1250, 1261, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow, `窗口 ${width}px 时主区仍溢出 ${overflow}px`).toBeLessThanOrEqual(0);
+  }
 });
