@@ -10,14 +10,14 @@
 - SVN 实现已拆为 `src-tauri/src/svn/` 目录模块：`cli.rs`（svn.exe 路径缓存、统一超时、GBK 安全解码、流式读取）、`error.rs`（只认 `E1xxxx` 错误码的分类）、`lock.rs`（按工作副本的互斥锁 + 按仓库的 PID 注册表）、`status.rs`（`svn status --xml` 解析），`svn.rs` 保留其余操作。**新增 svn 子进程调用一律走 `cli::run_svn*`，不要直接 `Command::output()`** —— 那会绕过超时与编码处理。
 - SVN 工作副本是单写者模型：所有 svn 命令入口必须持有 `lock::lock_work_copy(path)`，只读轮询用 `try_lock_work_copy` 并在拿不到时跳过本轮。
 - 前后端通信通过 Tauri `invoke()` 调用，前端 API 封装在 `src/lib/api.ts`，新增命令需同时在 `commands.rs`（实现）、`lib.rs`（注册）、`api.ts`（前端调用）三处添加。
-- 变更状态类型 `ChangeStatus` 定义在 `api.ts:30`，SVN 状态映射在 `svn/status.rs:status_kind()`（从 svn 的 `item` 属性名映射，不再解析人类可读输出），修改状态类型时需同时更新 `ChangeBadge.tsx` 的 `changeLabels` 和 `styles.css` 的对应样式。
-- CSS 全部在 `src/styles.css`（约 5500 行），使用 CSS 自定义属性做主题切换，不要新增 CSS 文件。
+- 变更状态类型 `ChangeStatus` 定义在 `api.ts:32`，SVN 状态映射在 `svn/status.rs:status_kind()`（从 svn 的 `item` 属性名映射，不再解析人类可读输出），修改状态类型时需同时更新 `styles.css` 的对应样式和 `i18n.ts` 里的 `change.*` 翻译键（`ChangeBadge.tsx` 通过 `t(\`change.${status}\`)` 渲染标签）。
+- CSS 全部在 `src/styles.css`（约 6900 行），使用 CSS 自定义属性做主题切换，不要新增 CSS 文件。
 - 前端组件目录约定：`dialogs/`（弹窗）、`layout/`（布局框架）、`panels/`（功能面板）、`shared/`（通用组件）、`ui/`（基础 UI 组件 Radix 封装）、`workspace/`（工作区组件）。
 - SVN 操作大量使用 `run_command` / `run_command_args` 调用外部 svn.exe，错误处理需区分：svn.exe 缺失（`is_missing_svn_cli_error`）、工作副本锁定（`is_svn_locked_error`）、文件过期（`is_svn_out_of_date_error`）、树冲突（`is_svn_tree_conflict_error`）。
 - 所有 Git 命令输出文件路径的地方必须加 `-c core.quotePath=false`，否则中文文件名会八进制转义。
 
 ## 常用命令
-- 开发：`npm run dev`（启动完整 Tauri 开发模式）
+- 开发（完整 Tauri 模式）：`npm start`（即 `tauri dev`）
 - 仅前端：`npm run dev`（Vite，端口 1420）
 - 类型检查：`npx tsc --noEmit`
 - Rust 检查：`cargo check`（在 `src-tauri/` 下）
@@ -43,9 +43,9 @@
 - 不要破坏 `ChangeStatus` 类型的向后兼容性。
 
 ## 专题文档（按需阅读）
-- 功能概览：`项目功能概览.html`
-- 开发计划：`开发计划.html`
-- SVN 实现（约 1200 行）：`src-tauri/src/svn.rs`
-- Git 实现（约 600 行）：`src-tauri/src/git.rs`
+- 功能概览：`README.md`
+- 开发计划：`开发计划.md`
+- SVN 实现（约 2100 行）：`src-tauri/src/svn.rs`（已拆出 `svn/` 子模块，见上文关键约束）
+- Git 实现（约 700 行）：`src-tauri/src/git.rs`
 - Tauri 命令入口：`src-tauri/src/commands.rs`
 - i18n 翻译资源：`src/lib/i18n.ts`

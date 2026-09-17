@@ -33,7 +33,8 @@ GVMT 是一个基于 **Tauri v2 + React + TypeScript** 的桌面 GUI 工具，�
 - 右键菜单：复制版本号
 
 ### 辅助功能
-- 质量检查（本地 build / test / cargo check）
+- 质量脚本：可自定义的命令列表（cmd / PowerShell），内置类型检查、编译检查、E2E 等模板
+- 提交钩子：pre-commit / post-commit 自动执行质量脚本，支持单独试跑
 - 操作历史记录与详情查看
 - GitHub 集成（gh CLI）：PR 列表、Actions 状态、文件浏览
 - Windows 右键菜单集成
@@ -64,13 +65,23 @@ GVMT 是一个基于 **Tauri v2 + React + TypeScript** 的桌面 GUI 工具，�
 # 安装依赖
 npm install
 
-# 启动开发模式
-npm run tauri dev
+# 启动完整开发模式（前端 + Tauri 后端）
+npm start
+
+# 仅启动前端（Vite，端口 1420）
+npm run dev
 ```
 
 ### 构建
 ```bash
 npm run tauri build
+```
+
+### 检查与测试
+```bash
+npm run test:ui               # Playwright E2E 测试
+npx tsc --noEmit              # TypeScript 类型检查
+cd src-tauri && cargo check   # Rust 编译检查
 ```
 
 ## 项目结构
@@ -90,12 +101,28 @@ src/                      # React 前端
 
 src-tauri/                # Rust 后端
 ├── src/
+│   ├── main.rs           # 可执行文件入口
+│   ├── lib.rs            # 模块声明与命令注册
 │   ├── commands.rs       # Tauri 命令入口
+│   ├── command_exec.rs   # 统一子进程执行（超时、编码解码）
 │   ├── git.rs            # Git 操作实现
 │   ├── svn.rs            # SVN 操作实现
+│   ├── svn/              # SVN 子模块
+│   │   ├── cli.rs        # svn.exe 路径缓存、超时、GBK 安全解码
+│   │   ├── error.rs      # E1xxxx 错误码分类
+│   │   ├── lock.rs       # 工作副本互斥锁 + 仓库 PID 注册表
+│   │   └── status.rs     # svn status --xml 解析
 │   ├── db.rs             # SQLite 数据库操作
-│   ├── models.rs         # 数据模型
-│   └── lib.rs            # 插件注册
+│   ├── models.rs         # 共享数据结构
+│   ├── file_browser.rs   # 仓库文件浏览与路径校验
+│   ├── ignore.rs         # .gitignore / svn:ignore 规则读写
+│   ├── gh.rs             # GitHub CLI（gh）集成
+│   ├── startup.rs        # 启动上下文与命令行/后台动作
+│   ├── logging.rs        # tracing 日志初始化
+│   ├── utils.rs          # 通用辅助（操作结果构造、时间格式化）
+│   └── windows.rs        # Windows 平台适配（控制台、右键菜单）
+├── capabilities/         # Tauri 权限配置
+├── icons/                # 应用图标
 └── Cargo.toml
 ```
 
