@@ -197,7 +197,7 @@ test("workbench layout is clear and commit/delete flows open in dialogs", async 
   const filePreviewDialog = page.getByRole("dialog", { name: "README.md" });
   await expect(filePreviewDialog).toBeVisible();
   await expect(filePreviewDialog.getByText("本地仓库文件预览")).toBeVisible();
-  await filePreviewDialog.getByRole("button", { title: "关闭" }).click();
+  await filePreviewDialog.getByRole("button", { name: "关闭" }).click();
   await expect(filePreviewDialog).toBeHidden();
   const commitButton = page.getByRole("button", { name: "提交", exact: true });
   await expect(commitButton).toBeVisible();
@@ -210,14 +210,14 @@ test("workbench layout is clear and commit/delete flows open in dialogs", async 
   await expect(diffDialog).toBeVisible();
   await expect(diffDialog.getByText("new", { exact: true })).toBeVisible();
   await expect(diffDialog.locator(".syntax-keyword").first()).toBeVisible();
-  await diffDialog.locator(".modal-heading").getByRole("button", { title: "关闭" }).click();
+  await diffDialog.locator(".modal-heading").getByRole("button", { name: "关闭" }).click();
   await expect(diffDialog).toBeHidden();
 
   await page.locator(".change-row", { hasText: "lib.rs" }).first().click({ button: "right" });
   await page.getByRole("button", { name: "查看 diff" }).click();
   const contextDiffDialog = page.getByRole("dialog", { name: "src-tauri/src/lib.rs" });
   await expect(contextDiffDialog).toBeVisible();
-  await contextDiffDialog.locator(".modal-heading").getByRole("button", { title: "关闭" }).click();
+  await contextDiffDialog.locator(".modal-heading").getByRole("button", { name: "关闭" }).click();
 
   const workspace = await page.locator(".workspace").boundingBox();
   const explorer = await page.locator(".explorer-pane").boundingBox();

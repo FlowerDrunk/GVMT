@@ -76,7 +76,7 @@ test.beforeEach(async ({ page }) => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
       value: {
-        invoke: async (command, args) => {
+        invoke: async (command: string, args: Record<string, unknown>) => {
           switch (command) {
             case "list_repositories":
               return repositories;
@@ -258,7 +258,7 @@ test("browse modal supports scrolling, select-all and filter", async ({ page }) 
   }
 
   // 关闭浏览弹窗
-  await browseModal.locator(".modal-heading").getByRole("button", { title: "关闭" }).click();
+  await browseModal.locator(".modal-heading").getByRole("button", { name: "关闭" }).click();
   await expect(browseModal).toBeHidden();
 });
 

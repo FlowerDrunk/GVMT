@@ -137,7 +137,7 @@ export function ActivityRail({
             </svg>
             <small>{t("activity.theme")}</small>
           </button>
-          <button className="rail-button" type="button" title={t("activity.settings")} onClick={onOpenSettings}>
+          <button className="rail-button" type="button" title={t("activity.settings")} aria-haspopup="dialog" onClick={onOpenSettings}>
             <RailIcon name="settings" />
             <small>{t("activity.settings")}</small>
           </button>
