@@ -106,10 +106,8 @@ test.beforeEach(async ({ page }) => {
               return { repositoryId: args.id, path: "src/App.tsx", vcsType: "git", status: "modified", content: "--- a/src/App.tsx\n+++ b/src/App.tsx\n@@\n-old\n+new", isBinary: false, warning: null };
             case "get_commit_hooks":
               return [];
-            case "list_quality_checks":
-              return [{ checkType: "typescriptBuild", label: "TypeScript build", command: "npm run build", available: true, unavailableReason: null }];
-            case "run_quality_check":
-              return { checkType: args.checkType, label: "TypeScript build", command: "npm run build", status: "success", success: true, startedAt: 1777514400, finishedAt: 1777514402, durationMs: 1200, summary: "TypeScript build 通过，用时 1.2s", output: "vite build ok", warning: null };
+            case "get_quality_scripts":
+              return [];
             case "delete_repository":
               return null;
             case "commit_repository":
