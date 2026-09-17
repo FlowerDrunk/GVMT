@@ -188,9 +188,6 @@ function AppContent() {
   const [expandedProgressRepo, setExpandedProgressRepo] = useState<number | null>(null);
 
   const [latestSvnRevisions, setLatestSvnRevisions] = useState<Record<number, string>>({});
-  function handleLatestSvnRevision(repoId: number, revision: string) {
-    setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }));
-  }
 
   const handleOperationResult = useCallback((result: OperationResult) => {
     statusHook.setOperationResults([result]);
@@ -857,7 +854,10 @@ function AppContent() {
                         currentReviewState={currentReviewState}
                         currentChangeCount={currentChangeCount}
                         t={t}
-                        onLatestSvnRevision={handleLatestSvnRevision}
+                        latestSvnRevision={repo.selectedRepository ? latestSvnRevisions[repo.selectedRepository.id] ?? null : null}
+                        onResolveRevision={(repoId, revision) =>
+                          setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }))
+                        }
                       />
                     );
                   case "file-browser":

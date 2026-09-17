@@ -453,3 +453,45 @@ test("删除 .changes-empty 后 .review-empty 的样式仍然生效", async ({ p
   expect(style.minHeight).toBe("210px");
   expect(style.headingFontSize).toBe("16px");
 });
+
+/* ── Task 7: revision 单一数据源 ── */
+
+// 默认 bridge 的 svn_log_command 落到 catch-all，返回的不是数组，面板因此永远解析不出 revision。
+// 这里只补这一条命令的真实返回，让「面板拿到过最新版本号」这个前提成立（不复制 bridge）。
+async function stubSvnLog(page: Page, revision: number) {
+  await page.evaluate((headRevision) => {
+    type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
+    const host = window as unknown as { __TAURI_INTERNALS__: { invoke: Invoke } };
+    const original = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await original(command, args);
+      if (command !== "svn_log_command") return result;
+      return args.id === 1
+        ? [{ revision: headRevision, author: "alice", date: "2026-04-30T10:00:00Z", message: "head" }]
+        : [];
+    };
+  }, revision);
+}
+
+// 命令栏与信息卡是两个独立的 DOM 位置，读的是两份各自维护的状态；
+// 分叉时它们会同时显示各自那份值，所以必须逐处比对。
+async function expectRevisionAgrees(page: Page, expected: string) {
+  await expect(page.locator(".cmd-rev-btn"), "命令栏版本号").toHaveText(expected);
+  await expect(page.locator(".main-thread .meta-branch"), "信息卡版本号").toHaveText(expected);
+}
+
+test("切换仓库后命令栏与信息卡显示同一个版本号", async ({ page }) => {
+  await page.goto("/");
+  await stubSvnLog(page, 689);
+
+  // 走到「svn 仓库已解析出最新版本号」这一步：先切走再切回，让面板带着 stub 重新拉一次日志
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await page.locator(".repo-item").filter({ hasText: "Selection backup" }).click();
+  // 前提：两处真的都拿到了 r689，否则后面的断言只是在空转
+  await expectRevisionAgrees(page, "r689");
+
+  // 切到 git 仓库：它没有 svn 版本号，两处都必须回退到自己的 branchOrRevision
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
+  await expectRevisionAgrees(page, "main");
+});

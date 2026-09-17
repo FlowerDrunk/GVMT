@@ -10,7 +10,8 @@ interface RepositorySummaryPanelProps {
   currentReviewState: string;
   currentChangeCount: number;
   t: Translator;
-  onLatestSvnRevision?: (repoId: number, revision: string) => void;
+  latestSvnRevision?: string | null;
+  onResolveRevision?: (repoId: number, revision: string) => void;
 }
 
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -27,21 +28,16 @@ export function RepositorySummaryPanel({
   currentReviewState,
   currentChangeCount,
   t,
-  onLatestSvnRevision,
+  latestSvnRevision,
+  onResolveRevision,
 }: RepositorySummaryPanelProps) {
   const [gitLogs, setGitLogs] = useState<GitCommitLog[]>([]);
   const [isLogLoading, setIsLogLoading] = useState(false);
   const [showLog, setShowLog] = useState(false);
-  const [latestSvnRevision, setLatestSvnRevision] = useState<string | null>(null);
 
   const isGitRepo = selectedRepository?.vcsType === "git" || selectedRepository?.vcsType === "mixed";
   const isSvnRepo = selectedRepository?.vcsType === "svn" || selectedRepository?.vcsType === "mixed";
   const displayRevision = latestSvnRevision ?? selectedRepository?.branchOrRevision ?? null;
-
-  function updateRevision(revision: string) {
-    setLatestSvnRevision(revision);
-    if (selectedRepository && onLatestSvnRevision) onLatestSvnRevision(selectedRepository.id, revision);
-  }
 
   useEffect(() => {
     if (!selectedRepository || !showLog) return;
@@ -52,7 +48,7 @@ export function RepositorySummaryPanel({
       if (isSvnRepo) try {
         const logs = await svnLog(id, 10);
         setGitLogs(logs.map((l) => ({ hash: `r${l.revision}`, author: l.author, date: l.date, message: l.message })));
-        if (logs.length > 0) updateRevision(`r${logs[0].revision}`);
+        if (logs.length > 0) onResolveRevision?.(id, `r${logs[0].revision}`);
       } catch { /* ignore */ }
       setIsLogLoading(false);
     };
@@ -62,7 +58,8 @@ export function RepositorySummaryPanel({
   useEffect(() => {
     if (!selectedRepository || !isSvnRepo || showLog) return;
     let cancelled = false;
-    svnLog(selectedRepository.id, 1).then((logs) => { if (!cancelled && logs.length > 0) updateRevision(`r${logs[0].revision}`); }).catch(() => {});
+    const id = selectedRepository.id;
+    svnLog(id, 1).then((logs) => { if (!cancelled && logs.length > 0) onResolveRevision?.(id, `r${logs[0].revision}`); }).catch(() => {});
     return () => { cancelled = true; };
   }, [selectedRepository?.id]);
 
