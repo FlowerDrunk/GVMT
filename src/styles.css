@@ -5504,83 +5504,45 @@ button.is-loading::after {
   animation: startup-spin 500ms linear infinite;
 }
 
-/* ---- Draggable Cards ---- */
+/* ---- Collapsible Cards ---- */
 
-.draggable-card {
-  position: relative;
-  cursor: default;
-  transition: opacity 140ms ease, transform 140ms ease, box-shadow 140ms ease;
-}
-
-.draggable-card.dragging {
-  user-select: none;
-}
-
-.draggable-card.dragging {
-  opacity: 0.45;
-  transform: scale(0.98);
-}
-
-.draggable-card.drop-target::before {
-  content: "";
-  position: absolute;
-  top: -3px;
-  left: 0;
-  right: 0;
-  height: 12px;
-  border-radius: 3px;
-  background: var(--accent-ring);
-  border: 2px dashed var(--accent);
-  z-index: 5;
-  pointer-events: none;
-}
-
-.card-header-bar {
+.collapsible-card {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-collapse-toggle {
+  display: flex;
   align-items: center;
-  height: 16px;
-  margin: -6px 0 -6px;
-  position: relative;
-  z-index: 2;
-}
-
-.card-drag-handle {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  cursor: grab;
-  height: 16px;
-  border: none;
-  border-radius: 4px;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 2px;
+  border: 0;
   background: transparent;
-  color: var(--subtle);
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-  opacity: 0;
-  transition: opacity 140ms ease, background-color 120ms ease, color 120ms ease;
-  padding: 0;
-  min-height: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
 }
 
-.draggable-card:hover .card-drag-handle {
-  opacity: 1;
+.card-collapse-toggle:hover {
+  color: var(--text);
 }
 
-.card-drag-handle:hover {
-  background: var(--surface-muted);
-  color: var(--accent);
+.card-chevron {
+  transition: transform 0.15s;
+  flex: none;
 }
 
-.card-drag-handle:active {
-  cursor: grabbing;
-  background: var(--accent-soft);
-  color: var(--accent);
+.card-chevron.collapsed {
+  transform: rotate(-90deg);
 }
 
-.card-drag-handle svg {
-  pointer-events: none;
+.card-body {
+  min-width: 0;
 }
 
 

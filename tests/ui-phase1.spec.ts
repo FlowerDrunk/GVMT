@@ -628,3 +628,106 @@ test("分组后视图开关与动作按钮各自仍然生效", async ({ page }) 
   await actions.nth(1).click();
   await expect(page.locator(".settings-dialog")).toBeVisible();
 });
+
+/* ── Task 9: 卡片由拖拽排序改为可折叠 ── */
+
+// 主区四张卡片的 id、各自内容面板的根类名与标题用的 i18n 键。
+// 折叠断言一律按 data-card-id 定位：右栏也有 .status-panel 同名的面板类。
+const MAIN_CARDS = [
+  { id: "repo-summary", panel: ".repository-summary-panel", titleKey: "review.repoInfo" },
+  { id: "file-browser", panel: ".file-browser-panel", titleKey: "browser.title" },
+  { id: "status", panel: ".status-panel", titleKey: "status.workspaceStatus" },
+  { id: "operation", panel: ".operation-panel", titleKey: "operation.recent" },
+] as const;
+
+const card = (page: Page, id: string) => page.locator(`.main-thread [data-card-id="${id}"]`);
+const cardToggle = (page: Page, id: string) => card(page, id).locator(".card-collapse-toggle");
+
+// 期望值取自应用自己的 i18n 表，避免用例把某一种语言的文案写死
+async function cardTitles(page: Page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  return Object.fromEntries(MAIN_CARDS.map((entry) => [entry.id, t(entry.titleKey)])) as Record<string, string>;
+}
+
+test("主区四张卡片按固定顺序排列，各自带折叠开关", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+
+  // 前提：四张卡片的内容都真的渲染出来了，否则下面的存在性断言只是空转
+  for (const entry of MAIN_CARDS) {
+    await expect(card(page, entry.id).locator(entry.panel), `${entry.id} 的内容面板没有渲染`).toBeVisible();
+  }
+
+  const ids = await page
+    .locator(".main-thread .collapsible-card")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-card-id")));
+  expect(ids, "主区卡片的顺序不再是固定的四张").toEqual(MAIN_CARDS.map((entry) => entry.id));
+
+  const titles = await cardTitles(page);
+  for (const entry of MAIN_CARDS) {
+    const toggle = cardToggle(page, entry.id);
+    await expect(toggle, `${entry.id} 没有折叠开关`).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle, `${entry.id} 的折叠开关文案不是它的标题`).toHaveText(titles[entry.id]);
+  }
+
+  // 拖拽排序的遗迹：把手与拖拽容器都不该再出现（16px 的隐藏把手是主区空白来源）
+  await expect(page.locator(".main-thread .card-header-bar")).toHaveCount(0);
+  await expect(page.locator(".main-thread .card-drag-handle")).toHaveCount(0);
+  await expect(page.locator(".main-thread .draggable-card")).toHaveCount(0);
+});
+
+test("点击折叠开关收起内容，再点恢复", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+
+  const statusCard = card(page, "status");
+  const toggle = cardToggle(page, "status");
+  const panel = statusCard.locator(".status-panel");
+  const chevron = toggle.locator(".card-chevron");
+  await expect(panel).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(panel, "折叠后内容区还在 DOM 里").toHaveCount(0);
+  await expect(chevron, "折叠后箭头没有转向").toHaveCSS("transform", "matrix(0, -1, 1, 0, 0, 0)");
+  // 卡片本身不能跟着消失，否则用户没法再展开
+  await expect(statusCard).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).toBeVisible();
+  await expect(chevron, "展开后箭头没有转回来").toHaveCSS("transform", "none");
+});
+
+test("折叠状态在同一会话内保持，切换仓库后仍折叠", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").filter({ hasText: "Selection backup" }).click();
+
+  const browserPanel = card(page, "file-browser").locator(".file-browser-panel");
+  await expect(browserPanel).toBeVisible();
+  await cardToggle(page, "file-browser").click();
+  await expect(browserPanel).toHaveCount(0);
+
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
+  // 前提：切换仓库后主区照常渲染，说明下面读到的是「这一张牌仍折叠」而不是整块主区空掉
+  await expect(card(page, "status").locator(".status-panel")).toBeVisible();
+  await expect(cardToggle(page, "file-browser")).toHaveAttribute("aria-expanded", "false");
+  await expect(browserPanel, "切换仓库后折叠状态被重置").toHaveCount(0);
+});
+
+// 卡片标题走 i18n：中文界面下与硬编码文案同值，只有切到英文才照得出真假
+test("卡片标题随语言切换走 i18n", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("gvmt-settings", JSON.stringify({ language: "en-US" })));
+  await page.reload();
+  // 前提：真的切到了英文，否则读到的还是中文，断言会毫无意义地通过
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+
+  const titles = await cardTitles(page);
+  for (const entry of MAIN_CARDS) {
+    await expect(cardToggle(page, entry.id), `${entry.id} 的标题没有走 i18n`).toHaveText(titles[entry.id]);
+  }
+});

@@ -1,6 +1,7 @@
 import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeKey, getVcsLabels } from "./lib/constants";
 import { applyDocumentLanguage, createTranslator } from "./lib/i18n";
+import type { Translator } from "./lib/i18n";
 import {
   addRepository,
   checkRemoteUpdates,
@@ -56,7 +57,7 @@ import { useOperationHistory } from "./hooks/useOperationHistory";
 import { useToast } from "./hooks/useToast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useUpdateProgress } from "./hooks/useUpdateProgress";
-import { useCardOrder } from "./hooks/useCardOrder";
+import { CARD_IDS, useCardCollapse, type CardId } from "./hooks/useCardCollapse";
 import { ToastContainer } from "./components/workspace/ToastContainer";
 import { ActivityRail } from "./components/layout/ActivityRail";
 import { CommandBar } from "./components/layout/CommandBar";
@@ -73,7 +74,7 @@ import { BranchSwitcher } from "./components/workspace/BranchSwitcher";
 import { StatusBar, IgnoreContextMenuOverlay } from "./components/workspace/StatusBar";
 import { UpdateNotificationPanel } from "./components/workspace/UpdateNotificationPanel";
 import { TabPanel } from "./components/shared/TabPanel";
-import { DraggableCard } from "./components/shared/DraggableCard";
+import { CollapsibleCard } from "./components/shared/CollapsibleCard";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { Button } from "./components/ui/button";
 import { Modal, ModalHeading } from "./components/shared/Modal";
@@ -210,7 +211,11 @@ function AppContent() {
     t,
   });
 
-  const cardOrder = useCardOrder();
+  const collapse = useCardCollapse();
+
+  useEffect(() => {
+    localStorage.removeItem("gvmt-card-order");
+  }, []);
 
   useEffect(() => {
     applyDocumentLanguage(settings.language);
@@ -841,10 +846,7 @@ function AppContent() {
                 })}
               </div>
             ) : null}
-            {cardOrder.order.map((cardId, index) => {
-              const isDragging = cardOrder.dragId === cardId;
-              const isDropTarget = cardOrder.dropIndex === index;
-
+            {CARD_IDS.map((cardId) => {
               const content = (() => {
                 switch (cardId) {
                   case "repo-summary":
@@ -930,18 +932,15 @@ function AppContent() {
               if (!content) return null;
 
               return (
-                <DraggableCard
+                <CollapsibleCard
                   key={cardId}
                   cardId={cardId}
-                  index={index}
-                  isDragging={isDragging}
-                  isDropTarget={isDropTarget}
-                  registerCardRef={cardOrder.registerCardRef}
-                  onMouseDown={cardOrder.handleMouseDown}
-                  t={t}
+                  title={cardTitle(cardId, t)}
+                  collapsed={collapse.collapsed[cardId] ?? false}
+                  onToggle={collapse.toggle}
                 >
                   {content}
-                </DraggableCard>
+                </CollapsibleCard>
               );
             })}
           </section>
@@ -1220,6 +1219,15 @@ function AppContent() {
       />
     </main>
   );
+}
+
+function cardTitle(id: CardId, t: Translator): string {
+  switch (id) {
+    case "repo-summary": return t("review.repoInfo");
+    case "file-browser": return t("browser.title");
+    case "status": return t("status.workspaceStatus");
+    case "operation": return t("operation.recent");
+  }
 }
 
 function App() {
