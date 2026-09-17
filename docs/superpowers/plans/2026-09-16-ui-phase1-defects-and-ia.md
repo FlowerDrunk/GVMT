@@ -327,16 +327,17 @@ git commit -m "a11y(ui): 工具栏图标按钮补 aria-label，图标补 aria-hi
 ```ts
 test("右栏内不重复渲染面板标题", async ({ page }) => {
   await page.goto("/");
-  // tab 标签算一次，面板内部不应再出现同名标题
-  const count = await page.getByText("变更状态", { exact: true }).count();
-  expect(count).toBe(1);
+  // 面板内部不应再有自己的标题元素，标题只由 tab 承担
+  await expect(page.locator(".changes-title")).toHaveCount(0);
 });
 ```
+
+（不用 `getByText("变更状态")` 做全局计数：页面其他位置若出现同名字符串——tooltip、aria-label、仓库名——会误报。断言元素不存在，检验的是同一件事且不受影响。）
 
 - [ ] **Step 2: 运行，确认失败**
 
 Run: `npx playwright test tests/ui-phase1.spec.ts -g "重复渲染面板标题"`
-Expected: FAIL —— 计数为 2
+Expected: FAIL —— `.changes-title` 计数为 1
 
 - [ ] **Step 3: 删掉标题按钮，保留视图切换与筛选**
 
