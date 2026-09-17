@@ -189,13 +189,11 @@ export const ChangesPane = memo(function ChangesPane({
     <aside className="changes-pane">
       <header className="changes-header">
         <div className="changes-header-row">
-          <button className="changes-title" type="button">
-            {t("changes.title")}
-          </button>
           <div className="view-toggle">
             <button
               className={`view-toggle-btn ${viewMode === "flat" ? "active" : ""}`}
               onClick={() => setViewMode("flat")}
+              aria-label={t("changes.flatView")}
               title={t("changes.flatView")}
             >
               <FlatViewIcon />
@@ -203,6 +201,7 @@ export const ChangesPane = memo(function ChangesPane({
             <button
               className={`view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
               onClick={() => setViewMode("tree")}
+              aria-label={t("changes.treeView")}
               title={t("changes.treeView")}
             >
               <TreeViewIcon />

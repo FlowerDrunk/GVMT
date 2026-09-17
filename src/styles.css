@@ -1788,18 +1788,7 @@ textarea:focus {
 .changes-header-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-}
-
-.changes-title {
-  justify-self: start;
-  min-height: 30px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 700;
-  padding: 0 4px;
+  justify-content: flex-end;
 }
 
 .changes-header input {

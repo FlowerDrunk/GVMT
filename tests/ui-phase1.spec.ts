@@ -284,13 +284,17 @@ test("远端地址过长时以省略号截断，不再内嵌横向滚动条", as
   expect(box.overflowX).toBe("hidden");
 });
 
-// 图标按钮没有可见文字，可访问名只能来自 aria-label
+// 图标按钮没有可见文字，可访问名只能来自 aria-label 或 title。
+// 单靠 toHaveAccessibleName 验不了 aria-label：title 是合法的可访问名兜底来源，
+// 删掉 aria-label 这条断言照样通过（Task 3 的 RED 输出里收到的值正是来自 title）。
+// 所以这里直接断言 aria-label 属性本身，可访问名断言只作为附带的一致性检查。
 test("远端地址复制按钮提供可访问名", async ({ page }) => {
   await page.goto("/");
   await page.locator(".repo-item").first().click();
 
   const copyButton = page.locator(".main-thread .remote-url-copy");
   await expect(copyButton).toBeVisible();
+  await expect(copyButton).toHaveAttribute("aria-label", "复制远端地址");
   await expect(copyButton).toHaveAccessibleName("复制远端地址");
 });
 
@@ -342,4 +346,14 @@ test("工具栏纯图标按钮都带 aria-label", async ({ page }) => {
   await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
   await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
   await expectIconButtonsLabelled(page, expected, "Git 仓库");
+});
+
+/* ── Task 5: 右栏去掉重复标题 ── */
+
+test("右栏内不重复渲染面板标题", async ({ page }) => {
+  await page.goto("/");
+  // 前提：面板真的渲染出来了，否则下面的计数断言是空转的绿灯
+  await expect(page.locator(".changes-pane")).toBeVisible();
+  // 面板内部不应再有自己的标题元素，标题只由 tab 承担
+  await expect(page.locator(".changes-title")).toHaveCount(0);
 });
