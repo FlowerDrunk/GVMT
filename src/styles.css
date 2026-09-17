@@ -457,10 +457,27 @@ textarea:focus {
 }
 
 .rail-nav {
-  display: grid;
-  align-content: start;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
   width: 100%;
+}
+
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.rail-divider {
+  width: 20px;
+  height: 1px;
+  background: var(--line);
+  margin: 6px 0;
+  flex: none;
 }
 
 .rail-button {

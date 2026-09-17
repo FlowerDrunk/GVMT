@@ -495,3 +495,136 @@ test("切换仓库后命令栏与信息卡显示同一个版本号", async ({ pa
   await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
   await expectRevisionAgrees(page, "main");
 });
+
+/* ── Task 8: 活动栏按职责分组 ── */
+
+// 期望值取自应用自己的 i18n 表，避免用例把某一种语言的文案写死
+async function railCopy(page: Page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  return {
+    toggles: [
+      t("activity.repositories"),
+      t("activity.files"),
+      t("activity.changes"),
+      t("activity.review"),
+    ],
+    actions: [t("activity.theme"), t("activity.settings")],
+  };
+}
+
+// 按所在 .rail-group 分组返回每个按钮的文案与 aria-pressed
+async function readRailGroups(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".rail-nav .rail-group")).map((group) =>
+      Array.from(group.querySelectorAll<HTMLButtonElement>("button")).map((button) => ({
+        text: (button.textContent ?? "").trim(),
+        pressed: button.getAttribute("aria-pressed"),
+      })),
+    ),
+  );
+}
+
+test("活动栏把四个视图开关与两个动作分成两组", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.locator(".rail-nav");
+  await expect(nav).toBeVisible();
+  // 前提：六个按钮都在，否则下面的分组断言只是在空集上成立
+  await expect(nav.locator("button.rail-button")).toHaveCount(6);
+
+  const expected = await railCopy(page);
+  const groups = await readRailGroups(page);
+  expect(groups, "活动栏没有拆出两个 .rail-group").toHaveLength(2);
+  expect(groups[0].map((button) => button.text), "第一组应是四个视图开关").toEqual(expected.toggles);
+  expect(groups[1].map((button) => button.text), "第二组应是两个动作按钮").toEqual(expected.actions);
+
+  // 视图开关是开关，必须有 aria-pressed；主题/设置是动作，带开关语义会误导读屏
+  for (const button of groups[0]) {
+    expect(["true", "false"], `${button.text} 缺少 aria-pressed`).toContain(button.pressed);
+  }
+  for (const button of groups[1]) {
+    expect(button.pressed, `${button.text} 是动作按钮，不该带 aria-pressed`).toBeNull();
+  }
+
+  const divider = nav.locator(".rail-divider");
+  await expect(divider).toHaveCount(1);
+  await expect(divider).toHaveAttribute("role", "separator");
+
+  // 分隔元素夹在两组之间：DOM 顺序与渲染位置都要成立
+  const order = await nav.evaluate((el) =>
+    Array.from(el.children).map((child) => child.className.trim()),
+  );
+  expect(order, "rail-nav 的子元素顺序应是 组 / 分隔线 / 组").toEqual([
+    "rail-group",
+    "rail-divider",
+    "rail-group",
+  ]);
+
+  const layout = await nav.evaluate((el) => {
+    const [toggles, actions] = Array.from(el.querySelectorAll<HTMLElement>(".rail-group"));
+    const line = el.querySelector<HTMLElement>(".rail-divider")!;
+    const last = toggles.querySelector<HTMLElement>("button:last-child")!;
+    const next = actions.querySelector<HTMLElement>("button:first-child")!;
+    const box = line.getBoundingClientRect();
+    const style = getComputedStyle(line);
+    const groupStyle = getComputedStyle(toggles);
+    return {
+      between: box.top >= last.getBoundingClientRect().bottom && box.bottom <= next.getBoundingClientRect().top,
+      width: style.width,
+      height: style.height,
+      background: style.backgroundColor,
+      groupDisplay: groupStyle.display,
+      groupDirection: groupStyle.flexDirection,
+    };
+  });
+  expect(layout.between, "分隔线没有落在「评审」与「主题」之间").toBe(true);
+  // 没吃到 .rail-divider 规则时它就是个 0×0 的透明空 div，这条断言才管得住
+  expect(layout.width).toBe("20px");
+  expect(layout.height).toBe("1px");
+  expect(layout.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(layout.groupDisplay).toBe("flex");
+  expect(layout.groupDirection).toBe("column");
+});
+
+// 硬编码的「打开主题设置 / 主题」在中文界面下与 i18n 文案同值，只有切到英文才照得出真假
+test("主题按钮的文案与 tooltip 随语言切换走 i18n", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("gvmt-settings", JSON.stringify({ language: "en-US" })));
+  await page.reload();
+  // 前提：真的切到了英文，否则读到的还是中文，断言会毫无意义地通过
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+
+  // 主题图标是活动栏里唯一带 <circle> 的图标（其余都是纯 <path>），
+  // 用它在改造前后指向同一个按钮，不依赖会被本任务改动的分组结构
+  const themeButton = page.locator(".rail-nav button").filter({ has: page.locator("circle") });
+  await expect(themeButton, "活动栏里按图标找不到唯一的主题按钮").toHaveCount(1);
+
+  const expected = await railCopy(page);
+  await expect(themeButton.locator("small")).toHaveText(expected.actions[0]);
+  await expect(themeButton).toHaveAttribute("title", expected.actions[0]);
+});
+
+test("分组后视图开关与动作按钮各自仍然生效", async ({ page }) => {
+  await page.goto("/");
+  const toggles = page.locator(".rail-group").first().locator("button");
+  const actions = page.locator(".rail-group").last().locator("button");
+  await expect(toggles).toHaveCount(4);
+  await expect(actions).toHaveCount(2);
+
+  // 「评审」开关点两下：关掉再打开，aria-pressed 必须跟着翻转（onClick 没被分组搬错）
+  const review = toggles.nth(3);
+  await expect(review).toHaveAttribute("aria-pressed", "true");
+  await review.click();
+  await expect(review).toHaveAttribute("aria-pressed", "false");
+  await review.click();
+  await expect(review).toHaveAttribute("aria-pressed", "true");
+
+  // 两个动作仍分别打开各自的面板
+  await actions.nth(0).click();
+  await expect(page.locator(".theme-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".theme-dialog")).toBeHidden();
+
+  await actions.nth(1).click();
+  await expect(page.locator(".settings-dialog")).toBeVisible();
+});

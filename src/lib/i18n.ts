@@ -455,7 +455,8 @@ export type TranslationKey =
   | "review.copyRemote"
   | "changes.emptyClean"
   | "changes.emptyCleanHint"
-  | "changes.emptyNoMatch";
+  | "changes.emptyNoMatch"
+  | "activity.theme";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
@@ -878,6 +879,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "changes.emptyClean": "工作区没有变更",
     "changes.emptyCleanHint": "这里会列出改动的文件。",
     "changes.emptyNoMatch": "没有匹配的文件",
+    "activity.theme": "主题",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
@@ -1299,6 +1301,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "changes.emptyClean": "Working copy is clean",
     "changes.emptyCleanHint": "Changed files will be listed here.",
     "changes.emptyNoMatch": "No matching files",
+    "activity.theme": "Theme",
   },
 };
 
