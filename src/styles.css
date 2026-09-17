@@ -890,11 +890,15 @@ textarea:focus {
 .repo-dot.svn     { background: #2b7cd3; }
 .repo-dot.mixed   { background: linear-gradient(135deg, #f05133 50%, #2b7cd3 50%); }
 .repo-dot.unknown { background: #94a3b8; }
+.repo-dot.ready   { background: var(--success); }
+.repo-dot.warning { background: var(--warning); }
 .repo-dot.danger  { background: var(--danger); box-shadow: 0 0 6px var(--danger-fg); }
 
 [data-theme="dark"] .repo-dot.git     { background: #f0623f; }
 [data-theme="dark"] .repo-dot.svn     { background: #419fdd; }
 [data-theme="dark"] .repo-dot.unknown { background: #64748b; }
+[data-theme="dark"] .repo-dot.ready   { background: var(--success); }
+[data-theme="dark"] .repo-dot.warning { background: var(--warning); }
 
 .repo-body {
   display: flex;
