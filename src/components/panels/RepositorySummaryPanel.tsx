@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { GitCommitLog, Repository } from "../../lib/api";
+import type { GitCommitLog, RemoteUpdateStatus, Repository } from "../../lib/api";
 import { gitLog, svnLog } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
 import { getEmptyStateCopy, formatRemoteUrlForDisplay, getVcsDescriptions } from "../../lib/utils";
@@ -11,6 +11,15 @@ interface RepositorySummaryPanelProps {
   t: Translator;
   latestSvnRevision?: string | null;
   onResolveRevision?: (repoId: number, revision: string) => void;
+  remoteBehind?: RemoteUpdateStatus | null;
+  onRemoteUpdate?: () => void;
+}
+
+// SVN revision 可能带前导 r（r689），也可能只是数字（101）；其余一律算解析不出
+function parseRevisionNumber(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const digits = value.trim().replace(/^r/i, "");
+  return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -29,6 +38,8 @@ export function RepositorySummaryPanel({
   t,
   latestSvnRevision,
   onResolveRevision,
+  remoteBehind,
+  onRemoteUpdate,
 }: RepositorySummaryPanelProps) {
   const [gitLogs, setGitLogs] = useState<GitCommitLog[]>([]);
   const [isLogLoading, setIsLogLoading] = useState(false);
@@ -38,6 +49,13 @@ export function RepositorySummaryPanel({
   const isSvnRepo = selectedRepository?.vcsType === "svn" || selectedRepository?.vcsType === "mixed";
   const workCopyRevision = selectedRepository?.branchOrRevision || null;
   const remoteLatestRevision = latestSvnRevision || null;
+
+  const workCopyNumber = parseRevisionNumber(workCopyRevision);
+  const remoteLatestNumber = parseRevisionNumber(remoteLatestRevision);
+  const behindCount =
+    workCopyNumber !== null && remoteLatestNumber !== null && remoteLatestNumber - workCopyNumber > 0
+      ? remoteLatestNumber - workCopyNumber
+      : null;
 
   useEffect(() => {
     if (!selectedRepository || !showLog) return;
@@ -87,6 +105,20 @@ export function RepositorySummaryPanel({
               </MetaRow>
             ) : null}
           </dl>
+
+          {remoteBehind ? (
+            <div className="remote-behind-bar">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+              <span className="remote-behind-text">
+                {behindCount !== null
+                  ? t("notification.behind", { count: behindCount })
+                  : remoteBehind.details ?? t("notification.remoteUpdateAvailable")}
+              </span>
+              <button type="button" className="remote-behind-update-btn" onClick={() => onRemoteUpdate?.()}>
+                {t("notification.update")}
+              </button>
+            </div>
+          ) : null}
 
           {selectedRepository.notes ? (
             <div className="repo-notes">

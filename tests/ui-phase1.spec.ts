@@ -63,6 +63,9 @@ test.beforeEach(async ({ page }) => {
       ],
     };
 
+    const invokeCalls = { update: [] as number[] };
+    (window as unknown as { __gvmtInvokeCalls: typeof invokeCalls }).__gvmtInvokeCalls = invokeCalls;
+
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
       value: {
@@ -110,6 +113,13 @@ test.beforeEach(async ({ page }) => {
                 },
                 changes,
               };
+            // 后端按 VCS 给不同文案（Git 是「远端有新的提交」），mock 里统一用 SVN 那句；
+            // hasUpdates 恒为真，落后提示条在所有用例里都会渲染
+            case "check_remote_updates":
+              return { hasUpdates: true, details: "服务器端有新的提交" };
+            case "update_repository":
+              invokeCalls.update.push(args.id as number);
+              return [];
             case "list_repository_files":
               return repositoryFiles;
             case "read_repository_file":
@@ -847,4 +857,112 @@ test("信息卡不再重复仓库名称与 VCS 徽章", async ({ page }) => {
 
   expect(await countVisibleText(page, '.main-thread [data-card-id="repo-summary"]', name), "信息卡又显示了一遍仓库名").toBe(0);
   await expect(summary.locator(".status-pill"), "信息卡又显示了一遍 VCS 徽章").toHaveCount(0);
+});
+
+/* ── Task 10: 落后提示条从主区顶部横幅迁进「仓库信息」卡 ── */
+
+// 期望值取自应用自己的 i18n 表，避免用例把某一种语言的文案写死。
+// details 直接写死 mock 里的返回值：它来自 Rust 后端，不经过 i18n。
+async function behindCopy(page: Page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  return {
+    update: t("notification.update"),
+    notDetected: t("review.notDetected"),
+    details: "服务器端有新的提交",
+    behind: (count: number) => t("notification.behind", { count }),
+  };
+}
+
+const behindBar = (page: Page) => card(page, "repo-summary").locator(".repository-summary-panel .remote-behind-bar");
+
+// mock bridge 里 update_repository 会把自己的 id 记在这本账上
+async function readUpdateCalls(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { __gvmtInvokeCalls?: { update: number[] } }).__gvmtInvokeCalls?.update ?? [],
+  );
+}
+
+test("落后提示渲染在仓库信息卡内，顶部不再有整条横幅", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+
+  const bar = behindBar(page);
+  await expect(bar).toBeVisible();
+  // 整页只该有这一条：顶部横幅若回归，这里会数到 2
+  await expect(page.locator(".remote-behind-bar")).toHaveCount(1);
+  // 顶部横幅的两个结构特征：.workspace 的直接子元素、命令栏的兄弟节点
+  await expect(page.locator(".workspace > .remote-behind-bar"), "提示条又回到了主区顶部的全宽位置").toHaveCount(0);
+  await expect(page.locator(".command-bar ~ .remote-behind-bar"), "提示条又挂回了命令栏下方").toHaveCount(0);
+
+  // 卡内不再需要外间距（旧横幅靠 margin: 8px 0 与上下内容拉开）
+  const margins = await bar.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { top: style.marginTop, bottom: style.marginBottom };
+  });
+  expect(margins.top, "卡内提示条仍带着旧横幅的外间距").toBe("0px");
+  expect(margins.bottom, "卡内提示条仍带着旧横幅的外间距").toBe("0px");
+
+  // 长文案必须仍然收窄成省略号，而不是把卡片撑破
+  const textStyle = await bar.locator(".remote-behind-text").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      whiteSpace: style.whiteSpace,
+      textOverflow: style.textOverflow,
+      overflowX: style.overflowX,
+      flexGrow: style.flexGrow,
+      minWidth: style.minWidth,
+    };
+  });
+  expect(textStyle.whiteSpace).toBe("nowrap");
+  expect(textStyle.textOverflow).toBe("ellipsis");
+  expect(textStyle.overflowX).toBe("hidden");
+  expect(textStyle.flexGrow).toBe("1");
+  expect(textStyle.minWidth).toBe("0px");
+});
+
+test("能算出落后版本数时提示带具体数字，点「更新」走更新命令", async ({ page }) => {
+  await page.goto("/");
+  await stubSvnLog(page, 689);
+  // 走到「svn 仓库已解析出最新版本号」这一步：先切走再切回，让面板带着 stub 重新拉一次日志
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await page.locator(".repo-item").filter({ hasText: "Selection backup" }).click();
+
+  // 前提：两个版本号都真的显示出来了，否则下面的数字断言无从谈起
+  await expect(page.locator(".main-thread .meta-branch"), "信息卡·工作副本").toHaveText("101");
+  await expect(page.locator(".main-thread .meta-latest"), "信息卡·仓库最新").toHaveText("r689");
+
+  const copy = await behindCopy(page);
+  const bar = behindBar(page);
+  // 101 与 r689 都能解析成数字：689 - 101 = 588
+  await expect(bar.locator(".remote-behind-text"), "落后版本数不是两个版本号之差").toHaveText(copy.behind(588));
+
+  const button = bar.locator(".remote-behind-update-btn");
+  await expect(button, "「立即更新」按钮的文案没有走 notification.update").toHaveText(copy.update);
+  expect(await readUpdateCalls(page), "还没点按钮就已经发出了更新命令，后面的断言会空转").toEqual([]);
+
+  await button.click();
+  await expect.poll(() => readUpdateCalls(page), "点「更新」没有发出 update_repository（仓库 id 应为当前选中的 1）").toEqual([1]);
+  // 更新开始后提示条应当立刻收起，而不是留在卡里
+  await expect(page.locator(".remote-behind-bar")).toHaveCount(0);
+});
+
+test("算不出版本数时提示退化为后端文案，Git 仓库也不整条消失", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+  const copy = await behindCopy(page);
+
+  // 前提：这条 SVN 仓库没被 stub svn_log，信息卡拿不到「仓库最新」→ 数量算不出来
+  await expect(page.locator(".main-thread .meta-latest"), "前提不成立：仓库最新解析出了版本号").toHaveText(copy.notDetected);
+
+  const bar = behindBar(page);
+  await expect(bar.locator(".remote-behind-text")).toHaveText(copy.details);
+  await expect(bar.locator(".remote-behind-text"), "算不出数量时不该拼出带数字的文案").not.toContainText("个版本");
+
+  // Git 仓库：branchOrRevision 是 "main"，同样算不出数量 —— 但这条提示必须还在，
+  // 否则 Git 仓库会彻底失去「远端有更新」的提示
+  await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
+  await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
+  await expect(behindBar(page), "算不出数量时整条提示被隐藏了").toBeVisible();
+  await expect(behindBar(page).locator(".remote-behind-text")).toHaveText(copy.details);
 });

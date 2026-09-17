@@ -202,6 +202,38 @@ function AppContent() {
     showOperationFailure(results);
   }, [statusHook.setOperationResults, showOperationFailure]);
 
+  const handleRemoteUpdate = useCallback(async () => {
+    const r = repo.selectedRepository;
+    if (!r) return;
+    setRemoteBehind(null);
+    const repoId = r.id;
+    updateProgress.startUpdate(repoId, false);
+    let unlisten: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const u = await listen<string>("svn-update-line", (e) => {
+          updateProgress.addLine(repoId, e.payload);
+        });
+        unlisten = u;
+      } catch { /* ignore */ }
+    }
+    try {
+      const results = await updateRepository(repoId);
+      updateProgress.finishUpdate(repoId);
+      statusHook.setOperationResults(results);
+      operationHistory.addEntry(results);
+      showOperationFailure(results);
+      statusHook.loadRepositoryStatus(true);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      updateProgress.finishUpdate(repoId);
+      setStatus(msg);
+    } finally {
+      unlisten?.();
+    }
+  }, [repo.selectedRepository, updateProgress, statusHook.setOperationResults, operationHistory.addEntry, showOperationFailure, statusHook.loadRepositoryStatus, setStatus]);
+
   const ignore = useIgnoreRules({
     selectedRepository: repo.selectedRepository,
     loadRepositoryStatus: statusHook.loadRepositoryStatus,
@@ -783,47 +815,6 @@ function AppContent() {
           onStashChanged={() => statusHook.loadRepositoryStatus(true)}
         />
 
-        {remoteBehind ? (
-          <div className="remote-behind-bar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-            <span className="remote-behind-text">{remoteBehind.details ?? t("notification.remoteUpdateAvailable")}</span>
-            <button type="button" className="remote-behind-update-btn" onClick={async () => {
-              const r = repo.selectedRepository;
-              if (!r) return;
-              setRemoteBehind(null);
-              const repoId = r.id;
-              updateProgress.startUpdate(repoId, false);
-              let unlisten: (() => void) | null = null;
-              if (isTauriRuntime()) {
-                try {
-                  const { listen } = await import("@tauri-apps/api/event");
-                  const u = await listen<string>("svn-update-line", (e) => {
-                    updateProgress.addLine(repoId, e.payload);
-                  });
-                  unlisten = u;
-                } catch { /* ignore */ }
-              }
-              try {
-                const results = await updateRepository(repoId);
-                updateProgress.finishUpdate(repoId);
-                statusHook.setOperationResults(results);
-                operationHistory.addEntry(results);
-                showOperationFailure(results);
-                statusHook.loadRepositoryStatus(true);
-              } catch (error) {
-                const msg = error instanceof Error ? error.message : String(error);
-                updateProgress.finishUpdate(repoId);
-                setStatus(msg);
-              } finally {
-                unlisten?.();
-              }
-            }}>{t("notification.update")}</button>
-            <button type="button" className="remote-behind-dismiss-btn" onClick={() => setRemoteBehind(null)} title={t("commit.cancel")}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-        ) : null}
-
         <div className="workbench">
           <section className="main-thread">
             {Object.keys(updateProgress.progressMap).length > 0 ? (
@@ -860,6 +851,8 @@ function AppContent() {
                         onResolveRevision={(repoId, revision) =>
                           setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }))
                         }
+                        remoteBehind={remoteBehind}
+                        onRemoteUpdate={handleRemoteUpdate}
                       />
                     );
                   case "file-browser":
