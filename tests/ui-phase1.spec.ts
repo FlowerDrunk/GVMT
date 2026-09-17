@@ -731,3 +731,78 @@ test("卡片标题随语言切换走 i18n", async ({ page }) => {
     await expect(cardToggle(page, entry.id), `${entry.id} 的标题没有走 i18n`).toHaveText(titles[entry.id]);
   }
 });
+
+// 只统计可见文本节点：aria-label / title 里的同名串不算「显示了两遍」，
+// 折叠后没渲染的内容区自然也不会被数到
+async function countVisibleText(page: Page, scope: string, text: string) {
+  return page.evaluate(
+    ([selector, needle]) => {
+      const root = document.querySelector(selector);
+      if (!root) return -1;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if ((node.textContent ?? "").trim() !== needle) continue;
+        if (node.parentElement && node.parentElement.getClientRects().length > 0) count += 1;
+      }
+      return count;
+    },
+    [scope, text] as const,
+  );
+}
+
+// 裁定：折叠开关承担卡片唯一的标题，面板里不再渲染自己的标题。
+// 这张卡片必须被拦住 —— 它正是「同一句话显示两遍」的回归现场。
+test("每张卡片的标题在整页只出现一次", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+  const titles = await cardTitles(page);
+
+  // 前提：四张卡片与各自的标题元素都渲染出来了，否则下面的计数会退化成「0 == 0」的空转绿灯
+  await expect(page.locator(".main-thread .collapsible-card")).toHaveCount(MAIN_CARDS.length);
+  for (const entry of MAIN_CARDS) {
+    await expect(card(page, entry.id), `${entry.id} 卡片没有渲染`).toBeVisible();
+    await expect(card(page, entry.id).locator("h3.card-heading"), `${entry.id} 没有标题元素`).toBeVisible();
+  }
+
+  for (const entry of MAIN_CARDS) {
+    const title = titles[entry.id];
+    expect(title, `${entry.id} 的标题文案是空的，计数断言会空转`).not.toBe("");
+    expect(await countVisibleText(page, "body", title), `「${title}」在整页出现了多次`).toBe(1);
+  }
+});
+
+// 裁定 1 的验收点：标题必须是 heading（三级标题里嵌可展开按钮），不能降级成光秃秃的 button。
+// tests/app.spec.ts:193 正是用 getByRole("heading", { name: "文件浏览" }) 锚定这张卡片的，
+// 那条既有用例未作任何改动且仍通过，就是这条裁定的验收。
+test("卡片标题是可导航的 heading，且 heading 与按钮都能按标题名命中", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+  const titles = await cardTitles(page);
+
+  for (const entry of MAIN_CARDS) {
+    const title = titles[entry.id];
+    // 前提：卡片渲染出来了
+    await expect(card(page, entry.id)).toBeVisible();
+    await expect(page.getByRole("heading", { name: title }), `${entry.id} 的标题不是 heading`).toHaveCount(1);
+    await expect(page.getByRole("button", { name: title }), `${entry.id} 的标题不是按钮`).toHaveCount(1);
+    // 二者是同一个控件：按钮嵌在 heading 里，不是两个并列元素
+    await expect(card(page, entry.id).locator("h3.card-heading > .card-collapse-toggle")).toHaveCount(1);
+  }
+});
+
+// 裁定 2：仓库身份收敛到命令栏，信息卡不再重复名称与 VCS 徽章
+test("信息卡不再重复仓库名称与 VCS 徽章", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".repo-item").first().click();
+
+  const summary = card(page, "repo-summary");
+  await expect(summary.locator(".repository-summary-panel")).toBeVisible();
+
+  // 前提：命令栏确实显示了仓库名，否则下面的「不在卡里」断言无从谈起
+  const name = ((await page.locator(".command-repo-name").textContent()) ?? "").trim();
+  expect(name, "命令栏没有读出仓库名，断言会空转").not.toBe("");
+
+  expect(await countVisibleText(page, '.main-thread [data-card-id="repo-summary"]', name), "信息卡又显示了一遍仓库名").toBe(0);
+  await expect(summary.locator(".status-pill"), "信息卡又显示了一遍 VCS 徽章").toHaveCount(0);
+});

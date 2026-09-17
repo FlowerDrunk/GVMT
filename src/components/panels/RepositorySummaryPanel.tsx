@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import type { GitCommitLog, Repository } from "../../lib/api";
 import { gitLog, svnLog } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
-import { getVcsLabels } from "../../lib/constants";
-import { getEmptyStateCopy, formatRemoteUrlForDisplay, getVcsDescriptions, statusTone } from "../../lib/utils";
+import { getEmptyStateCopy, formatRemoteUrlForDisplay, getVcsDescriptions } from "../../lib/utils";
 
 interface RepositorySummaryPanelProps {
   selectedRepository: Repository | undefined;
@@ -65,15 +64,6 @@ export function RepositorySummaryPanel({
 
   return (
     <section className="panel repository-summary-panel">
-      <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Repository info</p>
-          <h3>{selectedRepository?.name ?? t("review.repoInfo")}</h3>
-        </div>
-        <span className={`status-pill ${selectedRepository ? statusTone(selectedRepository.vcsType) : "warning"}`}>
-          {selectedRepository ? getVcsLabels(t)[selectedRepository.vcsType] : t("review.notSelected")}
-        </span>
-      </div>
       {selectedRepository ? (
         <div className="repository-summary-body">
           <dl className="metadata metadata-grid">

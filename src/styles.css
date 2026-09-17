@@ -3105,6 +3105,15 @@ textarea:focus {
   flex-shrink: 0;
 }
 
+/* 卡片标题上移到折叠开关（.card-heading）后，这三个标题行只剩原先靠右的控件；
+   space-between 会把唯一的子项留在左边，所以要显式靠右。作用域限定在这三个面板，
+   App.tsx / CommandBar 的 .panel-title-row 仍是「标题 + 控件」两个子项，不受影响。 */
+.file-browser-panel .panel-title-row,
+.status-panel .panel-title-row,
+.operation-panel .panel-title-row {
+  justify-content: flex-end;
+}
+
 .workflow-header h3,
 .panel-title-row h3,
 .repo-header h3,

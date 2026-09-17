@@ -123,10 +123,6 @@ export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDo
       <OperationDetailModal data={detailData} open={detailOpen} onClose={() => setDetailOpen(false)} t={t} />
 
       <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Operation result</p>
-          <h3>{t("operation.recent")}</h3>
-        </div>
         {hasPersisted ? (
           confirmClear ? (
             <div className="op-clear-confirm">
