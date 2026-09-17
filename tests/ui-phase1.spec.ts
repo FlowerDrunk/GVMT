@@ -199,8 +199,11 @@ test("工具栏状态灯的 ready 与 warning 变体解析出不同颜色", asyn
 
 test("主区不出现横向滚动条", async ({ page }) => {
   await page.goto("/");
+  await page.locator(".repo-item").first().click();
   const main = page.locator(".main-thread");
   await expect(main).toBeVisible();
+  // 等卡片渲染出真实内容，否则量到的是空状态（min-content 只有 239px）
+  await expect(page.locator(".main-thread .meta-path")).toBeVisible();
   const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
@@ -209,21 +212,24 @@ test("主区不出现横向滚动条", async ({ page }) => {
 test("窄窗口（900px）下主区不出现横向滚动条", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto("/");
+  await page.locator(".repo-item").first().click();
   const main = page.locator(".main-thread");
   await expect(main).toBeVisible();
+  await expect(page.locator(".main-thread .meta-path")).toBeVisible();
   const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
 // 1261 是两栏布局下主区最窄的窗口宽度（>1260px 时 .workbench 切回「主区 + 侧栏」两栏），
-// 选中仓库后卡片 min-content（506px）超过主区可用宽度，隐式 auto 列被顶宽
+// 选中仓库后卡片 min-content（506px）超过主区可用宽度，隐式 auto 列被顶宽。
+// 余量只有 3px，绑定当前卡片内边距与 mock 数据：若这条失败，先确认是卡片 padding /
+// mock 变化导致的数据漂移，还是真的回归。
 test("选中仓库后主区在 1261px 窗口下不出现横向滚动条", async ({ page }) => {
   await page.setViewportSize({ width: 1261, height: 800 });
   await page.goto("/");
   await page.locator(".repo-item").first().click();
   const main = page.locator(".main-thread");
   await expect(main).toBeVisible();
-  // 等卡片渲染出真实内容，否则量到的是空状态（min-content 只有 239px）
   await expect(page.locator(".main-thread .meta-path")).toBeVisible();
   const overflow = await main.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
