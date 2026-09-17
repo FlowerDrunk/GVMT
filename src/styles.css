@@ -893,9 +893,9 @@ textarea:focus {
   flex-shrink: 0;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   margin-top: 5px;
-  background: var(--muted);
+  background: var(--subtle);
   transition: background 150ms ease, box-shadow 150ms ease;
 }
 .repo-item.active .repo-dot {
@@ -1185,13 +1185,6 @@ textarea:focus {
 }
 .repo-search-input::placeholder {
   color: var(--subtle);
-}
-
-.repo-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--subtle);
 }
 
 .context-menu {
@@ -3625,7 +3618,8 @@ textarea:focus {
   margin: 14px 0 0;
 }
 
-.metadata div {
+/* :not(.meta-row) —— 信息卡的档距归 .meta-row 自己管，其余 dt/dd 组仍用 4px */
+.metadata div:not(.meta-row) {
   display: grid;
   gap: 4px;
 }
