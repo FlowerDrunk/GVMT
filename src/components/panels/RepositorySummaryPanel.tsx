@@ -36,7 +36,8 @@ export function RepositorySummaryPanel({
 
   const isGitRepo = selectedRepository?.vcsType === "git" || selectedRepository?.vcsType === "mixed";
   const isSvnRepo = selectedRepository?.vcsType === "svn" || selectedRepository?.vcsType === "mixed";
-  const displayRevision = latestSvnRevision ?? selectedRepository?.branchOrRevision ?? null;
+  const workCopyRevision = selectedRepository?.branchOrRevision || null;
+  const remoteLatestRevision = latestSvnRevision || null;
 
   useEffect(() => {
     if (!selectedRepository || !showLog) return;
@@ -76,10 +77,15 @@ export function RepositorySummaryPanel({
                 <CopyButton value={selectedRepository.remoteUrl ?? ""} title={t("review.copyRemote")} />
               </span>
             </MetaRow>
-            <MetaRow label={t("review.branch")}>
-              <span className="meta-branch">{displayRevision ?? t("review.notDetected")}</span>
+            <MetaRow label={t("review.workCopy")}>
+              <span className="meta-branch">{workCopyRevision ?? t("review.notDetected")}</span>
               <span className="meta-changes">{currentChangeCount} {t("command.changes")}</span>
             </MetaRow>
+            {workCopyRevision || remoteLatestRevision ? (
+              <MetaRow label={t("review.remoteLatest")}>
+                <span className="meta-latest">{remoteLatestRevision ?? t("review.notDetected")}</span>
+              </MetaRow>
+            ) : null}
           </dl>
 
           {selectedRepository.notes ? (

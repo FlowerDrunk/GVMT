@@ -163,38 +163,51 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-// .repo-dot 基础规则（styles.css 的 `background: var(--subtle)`）在默认亮色主题下的解析值。
-// 状态灯只有落在兜底色上，才说明 CommandBar 挂的 ready/warning 类根本没被定义。
-const FALLBACK_DOT_COLOR = "rgb(120, 133, 150)";
+// 「裸 .repo-dot」的兜底色（styles.css 的 `background: var(--subtle)`）必须现场量：
+// 期 2 会改 --subtle 的 token 值，把它的解析值写死会让下面的 `!== 常量` 恒真、用例静默空转。
+// 探针与读数在同一次 evaluate 内完成，取的是同一份样式表、同一个主题。
 
 test("工具栏状态灯随仓库可用性变色", async ({ page }) => {
   await page.goto("/");
   const dot = page.locator(".command-info .repo-dot").first();
   await expect(dot).toBeVisible();
-  const bg = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bg, "状态灯命中 .repo-dot 兜底色，说明 CommandBar 上的类没有对应样式").not.toBe(FALLBACK_DOT_COLOR);
-  expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+  const colors = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>(".command-info");
+    if (!host) throw new Error("命令栏未渲染");
+    const actual = host.querySelector<HTMLElement>(".repo-dot");
+    if (!actual) throw new Error("状态灯未渲染");
+    const probe = document.createElement("span");
+    probe.className = "repo-dot";
+    host.appendChild(probe);
+    const fallback = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { actual: getComputedStyle(actual).backgroundColor, fallback };
+  });
+  expect(colors.actual, "状态灯命中 .repo-dot 兜底色，说明 CommandBar 上的类没有对应样式").not.toBe(colors.fallback);
+  expect(colors.actual).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("工具栏状态灯的 ready 与 warning 变体解析出不同颜色", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".command-info")).toBeVisible();
-  // ready 与 warning 必须解析出不同的背景色，否则说明其中一个类没定义
+  // ready 与 warning 必须解析出不同的背景色、且都不等于兜底色，否则说明其中一个类没定义。
+  // 每个变体都换一个新探针：.repo-dot 上有 150ms 的 background 过渡，复用同一个元素
+  // 会读到过渡中的插值色，把三个变体都量成同一份基线。
   const colors = await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>(".command-info");
     if (!host) throw new Error("命令栏未渲染");
     const readVariant = (variant: string) => {
       const probe = document.createElement("span");
-      probe.className = `repo-dot ${variant}`;
+      probe.className = `repo-dot ${variant}`.trim();
       host.appendChild(probe);
       const color = getComputedStyle(probe).backgroundColor;
       probe.remove();
       return color;
     };
-    return { ready: readVariant("ready"), warning: readVariant("warning") };
+    return { fallback: readVariant(""), ready: readVariant("ready"), warning: readVariant("warning") };
   });
-  expect(colors.ready).not.toBe(FALLBACK_DOT_COLOR);
-  expect(colors.warning).not.toBe(FALLBACK_DOT_COLOR);
+  expect(colors.ready).not.toBe(colors.fallback);
+  expect(colors.warning).not.toBe(colors.fallback);
   expect(colors.ready).not.toBe(colors.warning);
 });
 
@@ -352,10 +365,31 @@ test("工具栏纯图标按钮都带 aria-label", async ({ page }) => {
 
 test("右栏内不重复渲染面板标题", async ({ page }) => {
   await page.goto("/");
-  // 前提：面板真的渲染出来了，否则下面的计数断言是空转的绿灯
-  await expect(page.locator(".changes-pane")).toBeVisible();
+  // 前提：面板真的渲染出来了，否则下面的计数断言是空转的绿灯。
+  // 只断言 .changes-pane 不够——本次最自然的过度删除形态（删标题时把 .changes-header-row
+  // 或整个 .view-toggle 一起删掉）它照样绿，所以前提落在留存的视图切换上。
+  await expect(page.locator(".changes-header-row .view-toggle")).toBeVisible();
   // 面板内部不应再有自己的标题元素，标题只由 tab 承担
   await expect(page.locator(".changes-title")).toHaveCount(0);
+});
+
+// 视图切换全仓库没有别的引用，树形渲染路径也仅此一处：点一下树形按钮，
+// 必须真的切到 TreeView 那一支，而不是只换了个 active 类。
+test("右栏切到树形视图后渲染变更树", async ({ page }) => {
+  await page.goto("/");
+  // 前提：平铺视图已渲染出变更行，否则下面的树断言可能只是在空列表上成立
+  await expect(page.locator(".changes-pane .change-row").first()).toBeVisible();
+  await expect(page.locator(".changes-pane .change-tree")).toHaveCount(0);
+
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  await page.locator(`.changes-pane .view-toggle-btn[aria-label="${t("changes.treeView")}"]`).click();
+  await expect(page.locator(".changes-pane .change-tree")).toBeVisible();
+
+  // 切回平铺：两个按钮各自接在 viewMode 的一个分支上，不是只加了个 class
+  await page.locator(`.changes-pane .view-toggle-btn[aria-label="${t("changes.flatView")}"]`).click();
+  await expect(page.locator(".changes-pane .change-tree")).toHaveCount(0);
+  await expect(page.locator(".changes-pane .change-row").first()).toBeVisible();
 });
 
 /* ── Task 6: 空状态统一 ── */
@@ -429,7 +463,7 @@ test("右栏「筛选无结果」与「仓库无变更」不是同一句空状�
 
 // .review-empty 与 .changes-empty 共用选择器列表，本任务只摘掉 .changes-empty 那一半。
 // .review-empty 只在「没有选中仓库」时渲染，正常流程走不到，所以挂探针量解析结果：
-// 一旦连它一起删掉，display / min-height 立刻退回 div 的默认值。
+// 一旦连它一起删掉，display / min-height 立刻退回 div 的默认值，h3 / p 也会退回默认字号。
 test("删除 .changes-empty 后 .review-empty 的样式仍然生效", async ({ page }) => {
   await page.goto("/");
   const style = await page.evaluate(() => {
@@ -439,11 +473,13 @@ test("删除 .changes-empty 后 .review-empty 的样式仍然生效", async ({ p
     document.body.appendChild(probe);
     const own = getComputedStyle(probe);
     const heading = getComputedStyle(probe.querySelector("h3")!);
+    const paragraph = getComputedStyle(probe.querySelector("p")!);
     const result = {
       display: own.display,
       placeContent: own.placeContent,
       minHeight: own.minHeight,
       headingFontSize: heading.fontSize,
+      paragraphFontSize: paragraph.fontSize,
     };
     probe.remove();
     return result;
@@ -452,6 +488,7 @@ test("删除 .changes-empty 后 .review-empty 的样式仍然生效", async ({ p
   expect(style.placeContent).toBe("center");
   expect(style.minHeight).toBe("210px");
   expect(style.headingFontSize).toBe("16px");
+  expect(style.paragraphFontSize, "共享选择器列表里的 .review-empty p 规则被删掉了").toBe("14px");
 });
 
 /* ── Task 7: revision 单一数据源 ── */
@@ -473,27 +510,32 @@ async function stubSvnLog(page: Page, revision: number) {
   }, revision);
 }
 
-// 命令栏与信息卡是两个独立的 DOM 位置，读的是两份各自维护的状态；
-// 分叉时它们会同时显示各自那份值，所以必须逐处比对。
-async function expectRevisionAgrees(page: Page, expected: string) {
-  await expect(page.locator(".cmd-rev-btn"), "命令栏版本号").toHaveText(expected);
-  await expect(page.locator(".main-thread .meta-branch"), "信息卡版本号").toHaveText(expected);
+// 信息卡的版本值拆成两行：工作副本 = branchOrRevision，仓库最新 = App 层 map（解析不到则为「未检测到」）。
+// 命令栏读的是同一份 map 并回退到 branchOrRevision，所以它要么等于「仓库最新」、要么等于「工作副本」，
+// 出现第三个数就是分叉。两处是两个独立的 DOM 位置，必须逐处比对。
+async function expectRevisionAgrees(page: Page, workCopy: string, remoteLatest: string | null) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
+  await expect(page.locator(".main-thread .meta-branch"), "信息卡·工作副本").toHaveText(workCopy);
+  await expect(page.locator(".main-thread .meta-latest"), "信息卡·仓库最新").toHaveText(remoteLatest ?? t("review.notDetected"));
+  await expect(page.locator(".cmd-rev-btn"), "命令栏版本号").toHaveText(remoteLatest ?? workCopy);
 }
 
-test("切换仓库后命令栏与信息卡显示同一个版本号", async ({ page }) => {
+test("切换仓库后命令栏与信息卡的版本号同源", async ({ page }) => {
   await page.goto("/");
   await stubSvnLog(page, 689);
 
   // 走到「svn 仓库已解析出最新版本号」这一步：先切走再切回，让面板带着 stub 重新拉一次日志
   await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
   await page.locator(".repo-item").filter({ hasText: "Selection backup" }).click();
-  // 前提：两处真的都拿到了 r689，否则后面的断言只是在空转
-  await expectRevisionAgrees(page, "r689");
+  // 前提：两行真的各显示各的（工作副本是记录里的 101、仓库最新是 map 里的 r689），否则断言只是在空转
+  await expectRevisionAgrees(page, "101", "r689");
 
-  // 切到 git 仓库：它没有 svn 版本号，两处都必须回退到自己的 branchOrRevision
+  // 切到 git 仓库：没有 svn 版本号 —— 「仓库最新」回退成「未检测到」，
+  // 命令栏与「工作副本」一起回退到 branchOrRevision，且 map 里不能残留上一个仓库的 r689
   await page.locator(".repo-item").filter({ hasText: "GVMT" }).click();
   await expect(page.locator(".command-repo-name")).toHaveText("GVMT");
-  await expectRevisionAgrees(page, "main");
+  await expectRevisionAgrees(page, "main", null);
 });
 
 /* ── Task 8: 活动栏按职责分组 ── */

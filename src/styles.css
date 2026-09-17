@@ -5614,7 +5614,8 @@ button.is-loading::after {
   font-size: 12px;
 }
 
-.meta-branch {
+.meta-branch,
+.meta-latest {
   font-family: var(--font-mono, "Cascadia Code", "Fira Code", Consolas, monospace);
   font-size: 12px;
   font-weight: 600;

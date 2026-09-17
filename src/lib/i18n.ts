@@ -456,7 +456,9 @@ export type TranslationKey =
   | "changes.emptyClean"
   | "changes.emptyCleanHint"
   | "changes.emptyNoMatch"
-  | "activity.theme";
+  | "activity.theme"
+  | "review.workCopy"
+  | "review.remoteLatest";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
@@ -874,12 +876,14 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.recentCommits": "最近提交",
     "summary.loading": "加载中...",
     "summary.noCommits": "暂无提交记录",
-    "general.changedFiles": "Changed files ({count})",
+    "general.changedFiles": "变更文件 ({count})",
     "review.copyRemote": "复制远端地址",
     "changes.emptyClean": "工作区没有变更",
     "changes.emptyCleanHint": "这里会列出改动的文件。",
     "changes.emptyNoMatch": "没有匹配的文件",
     "activity.theme": "主题",
+    "review.workCopy": "工作副本",
+    "review.remoteLatest": "仓库最新",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
@@ -1302,6 +1306,8 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "changes.emptyCleanHint": "Changed files will be listed here.",
     "changes.emptyNoMatch": "No matching files",
     "activity.theme": "Theme",
+    "review.workCopy": "Working copy",
+    "review.remoteLatest": "Latest in remote",
   },
 };
 
