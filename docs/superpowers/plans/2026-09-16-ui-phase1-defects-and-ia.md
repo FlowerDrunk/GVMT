@@ -73,7 +73,7 @@ test("工具栏状态灯随仓库可用性变色", async ({ page }) => {
   // ready 与 warning 必须解析出不同的背景色，否则说明其中一个类没定义
   const bg = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(bg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(bg).not.toBe("rgb(126, 136, 150)"); // var(--subtle)，即「类不存在」时的兜底色
+  expect(bg).not.toBe("rgb(120, 133, 150)"); // var(--subtle) = #788596，即「类不存在」时的兜底色
 });
 ```
 
