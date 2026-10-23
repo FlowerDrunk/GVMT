@@ -1,4 +1,4 @@
-use crate::command_exec::{run_command, run_command_args};
+use crate::command_exec::{run_command, run_command_args, run_command_succeeds};
 use crate::file_browser::normalize_relative_path;
 use crate::models::{ChangeItem, CloneProgressStats, CommitFileRequest, OperationResult};
 use crate::utils::{failed_operation, slice_from_char, success_operation};
@@ -411,20 +411,22 @@ pub fn git_show_detail(root_path: &str, hash: &str) -> Result<CommitDetail, Stri
             if line.is_empty() { return None; }
             let mut parts = line.splitn(2, '\t');
             let code = parts.next()?;
-            let path = parts.next()?.to_string();
-            let change_type = match code {
-                "A" => "added",
-                "M" => "modified",
-                "D" => "deleted",
-                "R" => "renamed",
-                _ => "modified",
+            let path = parts.next()?.rsplit('\t').next()?.to_string();
+            let change_type = if code.starts_with('A') {
+                "added"
+            } else if code.starts_with('D') {
+                "deleted"
+            } else if code.starts_with('R') {
+                "renamed"
+            } else {
+                "modified"
             }.to_string();
             Some(CommitFileChange { path, change_type })
         })
         .collect();
 
     // Get full diff — use `git show` which works for all commit types
-    let diff = run_command(["git", "-C", root_path, "-c", "core.quotePath=false", "show", "--patch", "--stat", hash])
+    let diff = run_command(["git", "-C", root_path, "-c", "core.quotePath=false", "show", "--patch", "--stat", "--no-color", hash])
         .unwrap_or_default();
 
     // Get commit metadata
@@ -484,9 +486,6 @@ pub fn git_reset(root_path: &str, mode: &str, target: &str) -> OperationResult {
 }
 
 pub fn git_has_remote_updates(path: &str) -> Result<bool, String> {
-    // Compare local HEAD hash against remote HEAD hash via ls-remote.
-    // This is more reliable than `git fetch --dry-run` which can produce
-    // false positives from negotiation output.
     let local_head = run_command(["git", "-C", path, "rev-parse", "HEAD"])?
         .trim()
         .to_string();
@@ -502,6 +501,8 @@ pub fn git_has_remote_updates(path: &str) -> Result<bool, String> {
     }
 
     let remote_ref = match run_command_args("git", &[
+        "-C".into(),
+        path.to_string(),
         "ls-remote".into(),
         "origin".into(),
         format!("refs/heads/{branch}"),
@@ -511,11 +512,23 @@ pub fn git_has_remote_updates(path: &str) -> Result<bool, String> {
     };
 
     let remote_sha = remote_ref.split_whitespace().next().unwrap_or("");
-    if remote_sha.is_empty() {
+    if remote_sha.is_empty() || remote_sha == local_head {
         return Ok(false);
     }
 
-    Ok(local_head != remote_sha)
+    // 远端 SHA 是本地 HEAD 的祖先说明本地领先（刚提交还没推送），不是落后。
+    // 远端 SHA 在本地对象库里不存在时 merge-base 返回非零，视为确实有更新。
+    let remote_is_ancestor = run_command_succeeds([
+        "git",
+        "-C",
+        path,
+        "merge-base",
+        "--is-ancestor",
+        remote_sha,
+        "HEAD",
+    ])?;
+
+    Ok(!remote_is_ancestor)
 }
 
 

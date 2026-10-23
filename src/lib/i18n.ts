@@ -8,6 +8,13 @@ export type TranslationKey =
   | "activity.aria"
   | "activity.repositories"
   | "activity.files"
+  | "activity.doubleClick"
+  | "activity.filesChanged"
+  | "activity.output"
+  | "activity.path"
+  | "activity.status"
+  | "activity.vcs"
+  | "activity.viewDiff"
   | "activity.changes"
   | "activity.review"
   | "activity.settings"
@@ -24,13 +31,57 @@ export type TranslationKey =
   | "activity.closeChanges"
   | "activity.openReview"
   | "activity.closeReview"
+  | "mission.currentTask"
+  | "mission.taskCommit"
+  | "mission.taskUpdate"
+  | "mission.taskCheck"
+  | "mission.statusWaiting"
+  | "mission.statusReady"
+  | "mission.statusUpdatable"
+  | "mission.filesPending"
+  | "mission.cleanHint"
+  | "mission.remoteHint"
+  | "mission.stepWorkspace"
+  | "mission.stepQuality"
+  | "mission.stepCommit"
+  | "mission.stepUpdate"
+  | "mission.stepQualityHint"
+  | "mission.openCommit"
+  | "mission.noChanges"
+  | "mission.selectRepo"
+  | "mission.composerPlaceholder"
+  | "mission.commandDriven"
+  | "mission.unknownCommand"
+  | "mission.activity"
+  | "mission.activityDetails"
+  | "mission.activityHint"
+  | "mission.justNow"
+  | "mission.viewAll"
+  | "mission.noActivity"
+  | "mission.commitHistory"
+  | "mission.localSvnActivity"
+  | "mission.workingCopyChanges"
+  | "mission.recentSvnOperations"
+  | "mission.noHistory"
+  | "mission.noSvnChanges"
+  | "mission.noSvnOperations"
+  | "mission.tasks"
+  | "mission.hintStatus"
+  | "mission.hintDiff"
+  | "mission.hintCommit"
+  | "mission.hintUpdate"
+  | "mission.hintReview"
+  | "mission.hintFiles"
+  | "mission.changesCount"
+  | "mission.clean"
   | "command.selectRepository"
   | "command.changes"
-  | "command.redetect"
   | "command.refreshStatus"
   | "command.commit"
   | "command.ignore"
   | "command.openFolder"
+  | "command.openTerminal"
+  | "command.openTerminalFailed"
   | "command.update"
   | "command.fetch"
   | "command.stash"
@@ -43,7 +94,6 @@ export type TranslationKey =
   | "command.logEmpty"
   | "command.logLoading"
   | "command.cleanup"
-  | "command.refreshRepo"
   | "settings.eyebrow"
   | "settings.title"
   | "settings.language"
@@ -62,14 +112,6 @@ export type TranslationKey =
   | "settings.done"
   | "settings.svnDepth"
   | "settings.svnDepthHelp"
-  | "settings.remoteCheck"
-  | "settings.remoteCheckHelp"
-  | "settings.enableRemoteCheck"
-  | "settings.remoteCheckInterval"
-  | "settings.remoteCheckOff"
-  | "settings.remoteCheck1h"
-  | "settings.remoteCheck2h"
-  | "settings.remoteCheck4h"
   | "settings.svnDepthInfinity"
   | "settings.svnDepthImmediates"
   | "settings.svnDepthFiles"
@@ -183,6 +225,20 @@ export type TranslationKey =
   | "review.failed"
   | "review.duration"
   | "review.scriptResult"
+  | "review.viewLog"
+  | "review.hideLog"
+  | "review.noOutput"
+  | "review.enabledScripts"
+  | "review.neverRun"
+  | "review.outputLines"
+  | "review.updatedAt"
+  | "review.noScripts"
+  | "review.scriptName"
+  | "review.command"
+  | "review.enabledLabel"
+  | "review.disabled"
+  | "review.editScriptTitle"
+  | "review.deleteScriptConfirm"
   | "review.shellLabel"
   | "review.scriptLabel"
   | "review.scriptPlaceholder"
@@ -215,7 +271,6 @@ export type TranslationKey =
   // ContextMenu
   | "menu.viewDiff"
   | "menu.ignoreFile"
-  | "menu.deleteRecord"
   // StatusBar
   | "statusBar.ready"
   // ErrorBoundary
@@ -319,20 +374,12 @@ export type TranslationKey =
   | "status.selectFilesToCommit"
   | "status.enterCommitMessage"
   | "status.startupReady"
-  | "status.openedFromContextMenu"
-  | "status.enteredCommitFromContextMenu"
   | "status.cloneComplete"
   | "status.pushRetrySuccess"
   | "status.pushRetryFailed"
   | "status.pushFailedToast"
   | "status.commitSuccessToast"
-  | "status.repoOpenedToast"
   | "status.noDiffInfo"
-  | "status.contextMenuInstalled"
-  | "status.contextMenuNotInstalled"
-  | "status.contextMenuInstalledToast"
-  | "status.contextMenuRemoved"
-  | "status.contextMenuRemovedToast"
   | "status.pathRecognized"
   | "status.starting"
   // Update progress
@@ -343,8 +390,6 @@ export type TranslationKey =
   | "update.clickToReopen"
   // Notification
   | "notification.remoteUpdateAvailable"
-  | "notification.updating"
-  | "notification.update"
   // Force update
   | "forceUpdate.title"
   | "forceUpdate.warning1"
@@ -374,6 +419,7 @@ export type TranslationKey =
   | "explorer.editInfo"
   | "explorer.openDir"
   | "explorer.deleteRecordContext"
+  | "explorer.moreActions"
   | "explorer.editRepo"
   | "explorer.repoName"
   | "explorer.notes"
@@ -451,13 +497,29 @@ export type TranslationKey =
   | "summary.loading"
   | "summary.noCommits"
   // General
-  | "general.changedFiles";
+  | "general.changedFiles"
+  | "review.copyRemote"
+  | "changes.emptyClean"
+  | "changes.emptyCleanHint"
+  | "changes.emptyNoMatch"
+  | "activity.theme"
+  | "review.workCopy"
+  | "review.remoteLatest"
+  | "notification.behind"
+  | "notification.updateNow";
 
 const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
   "zh-CN": {
     "activity.aria": "主导航",
     "activity.repositories": "仓库",
     "activity.files": "文件",
+    "activity.doubleClick": "双击查看详情",
+    "activity.filesChanged": "变更文件",
+    "activity.output": "输出",
+    "activity.path": "路径",
+    "activity.status": "状态",
+    "activity.vcs": "版本控制",
+    "activity.viewDiff": "查看 Diff",
     "activity.changes": "变更",
     "activity.review": "评审",
     "activity.settings": "设置",
@@ -474,13 +536,57 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "activity.closeChanges": "关闭变更状态",
     "activity.openReview": "打开评审质量",
     "activity.closeReview": "关闭评审质量",
+    "mission.currentTask": "当前任务",
+    "mission.taskCommit": "准备提交",
+    "mission.taskUpdate": "更新仓库",
+    "mission.taskCheck": "检查工作区",
+    "mission.statusWaiting": "等待确认",
+    "mission.statusReady": "就绪",
+    "mission.statusUpdatable": "可更新",
+    "mission.filesPending": "{count} 个文件待提交",
+    "mission.cleanHint": "没有待提交的变更",
+    "mission.remoteHint": "远端有新的提交",
+    "mission.stepWorkspace": "检查工作区",
+    "mission.stepQuality": "质量检查",
+    "mission.stepCommit": "提交变更",
+    "mission.stepUpdate": "拉取远端",
+    "mission.stepQualityHint": "在评审中运行脚本",
+    "mission.openCommit": "打开提交",
+    "mission.noChanges": "没有变更需要提交",
+    "mission.selectRepo": "选择或添加一个仓库",
+    "mission.composerPlaceholder": "输入命令，或输入 / 查看可用操作…",
+    "mission.commandDriven": "命令驱动",
+    "mission.unknownCommand": "未识别的命令，试试 /status、/diff、/commit 或 /update。",
+    "mission.activity": "活动",
+    "mission.activityDetails": "活动详情",
+    "mission.activityHint": "当前会话的操作记录",
+    "mission.justNow": "现在",
+    "mission.viewAll": "查看全部",
+    "mission.noActivity": "还没有操作记录，使用顶部工具栏或右栏操作开始。",
+    "mission.commitHistory": "提交历史",
+    "mission.localSvnActivity": "本地 SVN 活动",
+    "mission.workingCopyChanges": "工作副本变更",
+    "mission.recentSvnOperations": "最近 SVN 操作",
+    "mission.noHistory": "暂无提交历史",
+    "mission.noSvnChanges": "当前没有 SVN 变更",
+    "mission.noSvnOperations": "暂无 SVN 操作",
+    "mission.tasks": "任务",
+    "mission.hintStatus": "读取工作区状态",
+    "mission.hintDiff": "在右栏查看变更",
+    "mission.hintCommit": "生成提交摘要并确认",
+    "mission.hintUpdate": "从远端拉取或更新",
+    "mission.hintReview": "运行质量检查脚本",
+    "mission.hintFiles": "在右栏浏览仓库文件",
+    "mission.changesCount": "{count} 个变更",
+    "mission.clean": "干净",
     "command.selectRepository": "选择或添加仓库",
     "command.changes": "变更",
-    "command.redetect": "重新检测",
     "command.refreshStatus": "检测",
     "command.commit": "提交",
     "command.ignore": "忽略",
     "command.openFolder": "打开文件夹",
+    "command.openTerminal": "通过终端打开",
+    "command.openTerminalFailed": "打开终端失败",
     "command.update": "更新",
     "command.fetch": "拉取",
     "command.stash": "暂存",
@@ -493,7 +599,6 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "command.logEmpty": "暂无提交记录",
     "command.logLoading": "加载中...",
     "command.cleanup": "清理",
-    "command.refreshRepo": "重检测",
     "settings.eyebrow": "Application",
     "settings.title": "设置",
     "settings.language": "语言",
@@ -510,16 +615,8 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.flatView": "路径分组",
     "settings.treeView": "树形展开",
     "settings.done": "完成",
-    "settings.svnDepth": "检出/更新深度",
-    "settings.svnDepthHelp": "SVN update 命令的 --depth 参数，默认 infinity 更新整个目录树。",
-    "settings.remoteCheck": "远端更新检测",
-    "settings.remoteCheckHelp": "定时检测仓库远端是否有新的提交，检测到更新后以弹窗提醒。",
-    "settings.enableRemoteCheck": "启用远端检测",
-    "settings.remoteCheckInterval": "检测间隔",
-    "settings.remoteCheckOff": "关闭",
-    "settings.remoteCheck1h": "1 小时",
-    "settings.remoteCheck2h": "2 小时",
-    "settings.remoteCheck4h": "4 小时",
+    "settings.svnDepth": "SVN 更新深度",
+    "settings.svnDepthHelp": "只影响 SVN 更新和重置；Git 与首次检出不受影响。默认 Infinity 更新整个目录树。",
     "settings.svnDepthInfinity": "Infinity — 完整递归",
     "settings.svnDepthImmediates": "Immediates — 仅子目录和文件",
     "settings.svnDepthFiles": "Files — 仅文件",
@@ -541,7 +638,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "svnAdvice.installCli": "没有找到 svn 命令行客户端。TortoiseSVN 的图形界面可以识别工作副本，但命令行功能需要 SVN 命令行工具：请安装 SlikSVN，或重新运行 TortoiseSVN 安装程序并勾选 command line client tools。可点击下方按钮打开下载页面。",
     "svnAdvice.waitForOtherOperation": "工作副本正被另一个 svn 进程占用（上一次操作可能未完成或被中断）。请等待该操作结束后重试；若它已无响应，点击工具栏的 Cleanup 解除锁定。",
     "svnAdvice.updateThenRetry": "本地副本已过期，服务器上有更新的版本。请先执行 Update 更新到最新版本，再重试当前操作。",
-    "svnAdvice.resolveConflict": "遇到树冲突（常见于空目录或不完整检出）。请先用工具栏的 Cleanup 或强制更新恢复目录，或右键冲突项选择 Revert 还原后再重试。",
+    "svnAdvice.resolveConflict": "遇到树冲突（常见于空目录或不完整检出）。请先用工具栏的 Cleanup 或重置恢复目录，或右键冲突项选择 Revert 还原后再重试。",
     "svnAdvice.runUpgrade": "工作副本格式过旧，当前 svn 客户端无法操作。请对该目录执行 svn upgrade 升级工作副本后重试。",
     "svnAdvice.provideCredentials": "版本库需要身份认证。请检查用户名与密码（或已保存的凭据）是否正确，确认账号有权访问该版本库后重试。",
     "svnAdvice.trustCertificate": "服务器证书不受信任。请确认证书指纹有效并加入受信任列表，或改用证书可验证的地址后重试。",
@@ -624,6 +721,20 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "review.failed": "失败",
     "review.duration": "耗时",
     "review.scriptResult": "最近结果",
+    "review.viewLog": "查看日志",
+    "review.hideLog": "收起日志",
+    "review.noOutput": "暂无输出",
+    "review.enabledScripts": "启用",
+    "review.neverRun": "未运行",
+    "review.outputLines": "{count} 行输出",
+    "review.updatedAt": "更新于 {time}",
+    "review.noScripts": "还没有质量脚本，点击“新增脚本”开始。",
+    "review.scriptName": "脚本名称",
+    "review.command": "命令",
+    "review.enabledLabel": "启用",
+    "review.disabled": "已停用",
+    "review.editScriptTitle": "编辑质量脚本",
+    "review.deleteScriptConfirm": "确定删除这个质量脚本吗？",
     "review.shellLabel": "Shell",
     "review.scriptLabel": "脚本内容",
     "review.scriptPlaceholder": "输入脚本内容...",
@@ -636,7 +747,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "general.folder": "文件夹",
     "general.directory": "目录",
     "delete.title": "删除仓库记录",
-    "delete.body": "将从 GVMT 的本地列表中移除",
+    "delete.body": "将从汇栈的本地列表中移除",
     "delete.path": "路径",
     "delete.cancel": "取消",
     "delete.confirm": "删除记录",
@@ -651,7 +762,6 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "branch.switching": "切换中...",
     "menu.viewDiff": "查看 diff",
     "menu.ignoreFile": "忽略此文件",
-    "menu.deleteRecord": "删除仓库记录",
     "statusBar.ready": "准备就绪",
     "error.title": "应用出现错误",
     "error.description": "抱歉，应用遇到了一个意外错误。请刷新页面重试。",
@@ -680,7 +790,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "change.missing": "缺失",
     "change.unknown": "未知",
     "repo.emptyTitle": "还没有仓库",
-    "repo.emptyBody": "添加一个 Git 或 SVN 工作副本，GVMT 会识别类型并记录到本地 SQLite。",
+    "repo.emptyBody": "添加一个 Git 或 SVN 工作副本，汇栈会识别类型并记录到本地 SQLite。",
     "repo.gitDetected": "已检测到 Git 工作区",
     "repo.svnDetected": "已检测到 SVN 工作副本",
     "repo.mixedDetected": "当前目录同时包含 Git 与 SVN 信息",
@@ -747,20 +857,12 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "status.selectFilesToCommit": "请选择需要提交的文件",
     "status.enterCommitMessage": "请输入提交信息",
     "status.startupReady": "准备就绪 — 请添加仓库",
-    "status.openedFromContextMenu": "已从右键菜单打开 {name}",
-    "status.enteredCommitFromContextMenu": "已从右键菜单进入提交流程",
     "status.cloneComplete": "克隆完成",
     "status.pushRetrySuccess": "Push 重试成功",
     "status.pushRetryFailed": "Push 重试失败",
     "status.pushFailedToast": "本地提交成功，但 Push 失败，请点击重试按钮",
     "status.commitSuccessToast": "提交完成",
-    "status.repoOpenedToast": "已打开 {name}",
     "status.noDiffInfo": "未找到可查看的 diff 信息",
-    "status.contextMenuInstalled": "Windows 右键菜单已安装",
-    "status.contextMenuNotInstalled": "Windows 右键菜单未安装",
-    "status.contextMenuInstalledToast": "已安装 Windows 右键菜单",
-    "status.contextMenuRemoved": "已移除 Windows 右键菜单",
-    "status.contextMenuRemovedToast": "已移除 Windows 右键菜单",
     "status.pathRecognized": "已识别路径：{path}",
     "status.starting": "正在启动...",
     "update.executing": "正在执行...",
@@ -769,24 +871,22 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "update.remoteClone": "远程克隆",
     "update.clickToReopen": "点击重新打开进度面板",
     "notification.remoteUpdateAvailable": "远端有更新可用",
-    "notification.updating": "更新中...",
-    "notification.update": "更新",
-    "forceUpdate.title": "强制更新确认",
-    "forceUpdate.warning1": "强制更新将<strong>还原整个仓库</strong>到服务器最新版本。",
+    "forceUpdate.title": "重置确认",
+    "forceUpdate.warning1": "重置将<strong>还原整个仓库</strong>到服务器最新版本。",
     "forceUpdate.warning2": "此操作包含三个步骤：",
     "forceUpdate.step1": "解除工作副本锁定",
     "forceUpdate.step2": "丢弃所有本地修改（不可撤销）",
     "forceUpdate.step3": "拉取服务器最新版本",
     "forceUpdate.warningLoss": "所有未提交的本地修改将永久丢失。",
-    "forceUpdate.confirmBtn": "确认强制更新",
-    "explorer.subtitle": "通用版本控制工具",
+    "forceUpdate.confirmBtn": "确认重置",
+    "explorer.subtitle": "管理工作区与远端",
     "explorer.cloneRepo": "克隆远程仓库",
     "explorer.remoteUrl": "远程仓库地址",
     "explorer.remoteUrlPlaceholder": "https://github.com/user/repo.git 或 SVN URL",
     "explorer.localDirectory": "本地目录",
     "explorer.localDirPlaceholder": "输入或选择本地目录路径...",
     "explorer.selectFolder": "选择文件夹",
-    "explorer.addRepoBtn": "添加仓库",
+    "explorer.addRepoBtn": "新增仓库",
     "explorer.cloneRepoBtn": "克隆仓库",
     "explorer.cloning": "克隆中...",
     "explorer.adding": "添加中...",
@@ -794,10 +894,11 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "explorer.repoList": "仓库列表",
     "explorer.searchRepo": "搜索仓库...",
     "explorer.noMatch": "无匹配仓库",
-    "explorer.dropHint": "拖拽文件夹到此处，或点击 + 添加",
+    "explorer.dropHint": "拖拽文件夹到这里，或点击「新增仓库」",
     "explorer.editInfo": "编辑信息",
     "explorer.openDir": "打开所在目录",
     "explorer.deleteRecordContext": "删除记录",
+    "explorer.moreActions": "更多操作",
     "explorer.editRepo": "编辑仓库",
     "explorer.repoName": "仓库名称",
     "explorer.notes": "备注",
@@ -835,7 +936,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "contextMenu.acceptMine": "保留本地版本 (mine)",
     "contextMenu.acceptBase": "还原原始版本 (base)",
     "contextMenu.markResolved": "标记已解决 (保留当前状态)",
-    "contextMenu.forceUpdate": "强制更新",
+    "contextMenu.forceUpdate": "重置",
     "contextMenu.addIgnore": "加入忽略",
     "contextMenu.ignoreExt": "忽略同后缀文件 (*{ext})",
     "contextMenu.resetTitle": "确认重置？",
@@ -843,7 +944,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "contextMenu.confirmReset": "确认 Reset",
     "contextMenu.revertFailed": "Revert 失败",
     "contextMenu.resolveFailed": "Resolve 失败",
-    "contextMenu.forceUpdateFailed": "强制更新失败",
+    "contextMenu.forceUpdateFailed": "重置失败",
     "contextMenu.stashFailed": "Stash 失败",
     "contextMenu.resetFailed": "Reset 失败",
     "contextMenu.gitStashPush": "Git Stash Push (暂存变更)",
@@ -869,12 +970,28 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.recentCommits": "最近提交",
     "summary.loading": "加载中...",
     "summary.noCommits": "暂无提交记录",
-    "general.changedFiles": "Changed files ({count})",
+    "general.changedFiles": "变更文件 ({count})",
+    "review.copyRemote": "复制远端地址",
+    "changes.emptyClean": "工作区没有变更",
+    "changes.emptyCleanHint": "这里会列出改动的文件。",
+    "changes.emptyNoMatch": "没有匹配的文件",
+    "activity.theme": "主题",
+    "review.workCopy": "工作副本",
+    "review.remoteLatest": "仓库最新",
+    "notification.behind": "落后远端 {count} 个版本",
+    "notification.updateNow": "立即更新",
   },
   "en-US": {
     "activity.aria": "Primary navigation",
     "activity.repositories": "Repos",
     "activity.files": "Files",
+    "activity.doubleClick": "Double-click for details",
+    "activity.filesChanged": "Changed files",
+    "activity.output": "Output",
+    "activity.path": "Path",
+    "activity.status": "Status",
+    "activity.vcs": "VCS",
+    "activity.viewDiff": "View diff",
     "activity.changes": "Changes",
     "activity.review": "Review",
     "activity.settings": "Settings",
@@ -891,13 +1008,57 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "activity.closeChanges": "Close change status",
     "activity.openReview": "Open review and quality",
     "activity.closeReview": "Close review and quality",
+    "mission.currentTask": "Current task",
+    "mission.taskCommit": "Prepare commit",
+    "mission.taskUpdate": "Update repository",
+    "mission.taskCheck": "Check workspace",
+    "mission.statusWaiting": "Waiting for approval",
+    "mission.statusReady": "Ready",
+    "mission.statusUpdatable": "Update available",
+    "mission.filesPending": "{count} files to commit",
+    "mission.cleanHint": "No pending changes",
+    "mission.remoteHint": "New commits on remote",
+    "mission.stepWorkspace": "Check workspace",
+    "mission.stepQuality": "Quality check",
+    "mission.stepCommit": "Commit changes",
+    "mission.stepUpdate": "Pull remote",
+    "mission.stepQualityHint": "Run scripts in Review",
+    "mission.openCommit": "Open commit",
+    "mission.noChanges": "No changes to commit",
+    "mission.selectRepo": "Select or add a repository",
+    "mission.composerPlaceholder": "Type a command, or / for available actions…",
+    "mission.commandDriven": "Command-driven",
+    "mission.unknownCommand": "Unknown command. Try /status, /diff, /commit or /update.",
+    "mission.activity": "Activity",
+    "mission.activityDetails": "Activity details",
+    "mission.activityHint": "Operations in this session",
+    "mission.justNow": "just now",
+    "mission.viewAll": "View all",
+    "mission.noActivity": "No operations yet. Start from the top toolbar or the inspector.",
+    "mission.commitHistory": "Commit history",
+    "mission.localSvnActivity": "Local SVN activity",
+    "mission.workingCopyChanges": "Working copy changes",
+    "mission.recentSvnOperations": "Recent SVN operations",
+    "mission.noHistory": "No commit history",
+    "mission.noSvnChanges": "No SVN changes",
+    "mission.noSvnOperations": "No SVN operations",
+    "mission.tasks": "Tasks",
+    "mission.hintStatus": "Read workspace status",
+    "mission.hintDiff": "View changes in the inspector",
+    "mission.hintCommit": "Summarize and confirm a commit",
+    "mission.hintUpdate": "Pull or update from remote",
+    "mission.hintReview": "Run quality scripts",
+    "mission.hintFiles": "Browse repository files",
+    "mission.changesCount": "{count} changes",
+    "mission.clean": "Clean",
     "command.selectRepository": "Select or add a repository",
     "command.changes": "Changes",
-    "command.redetect": "Detect",
     "command.refreshStatus": "Refresh",
     "command.commit": "Commit",
     "command.ignore": "Ignore",
     "command.openFolder": "Open Folder",
+    "command.openTerminal": "Open in Terminal",
+    "command.openTerminalFailed": "Failed to open terminal",
     "command.update": "Update",
     "command.fetch": "Fetch",
     "command.stash": "Stash",
@@ -910,7 +1071,6 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "command.logEmpty": "No commits yet",
     "command.logLoading": "Loading...",
     "command.cleanup": "Cleanup",
-    "command.refreshRepo": "Re-detect",
     "settings.eyebrow": "Application",
     "settings.title": "Settings",
     "settings.language": "Language",
@@ -927,16 +1087,8 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.flatView": "Path groups",
     "settings.treeView": "Tree",
     "settings.done": "Done",
-    "settings.svnDepth": "Checkout/Update depth",
-    "settings.svnDepthHelp": "Controls how deeply SVN update traverses the directory tree.",
-    "settings.remoteCheck": "Remote Update Check",
-    "settings.remoteCheckHelp": "Periodically check remote repositories for new commits and notify via popup.",
-    "settings.enableRemoteCheck": "Enable remote check",
-    "settings.remoteCheckInterval": "Check interval",
-    "settings.remoteCheckOff": "Off",
-    "settings.remoteCheck1h": "1 hour",
-    "settings.remoteCheck2h": "2 hours",
-    "settings.remoteCheck4h": "4 hours",
+    "settings.svnDepth": "SVN update depth",
+    "settings.svnDepthHelp": "Applies to SVN update and force update only; Git and the initial checkout are unaffected. Infinity recurses the whole tree.",
     "settings.svnDepthInfinity": "Infinity — full recursion",
     "settings.svnDepthImmediates": "Immediates — children only",
     "settings.svnDepthFiles": "Files — file entries only",
@@ -1041,6 +1193,20 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "review.failed": "Failed",
     "review.duration": "Duration",
     "review.scriptResult": "Latest Result",
+    "review.viewLog": "View log",
+    "review.hideLog": "Hide log",
+    "review.noOutput": "No output",
+    "review.enabledScripts": "Enabled",
+    "review.neverRun": "Not run",
+    "review.outputLines": "{count} output lines",
+    "review.updatedAt": "Updated {time}",
+    "review.noScripts": "No quality scripts yet. Click Add script to start.",
+    "review.scriptName": "Script name",
+    "review.command": "Command",
+    "review.enabledLabel": "Enabled",
+    "review.disabled": "Disabled",
+    "review.editScriptTitle": "Edit quality script",
+    "review.deleteScriptConfirm": "Delete this quality script?",
     "review.shellLabel": "Shell",
     "review.scriptLabel": "Script",
     "review.scriptPlaceholder": "Enter script content...",
@@ -1053,7 +1219,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "general.folder": "Folder",
     "general.directory": "Directory",
     "delete.title": "Delete Repository Record",
-    "delete.body": "This will remove from the GVMT local list",
+    "delete.body": "This will remove it from the local list in 汇栈",
     "delete.path": "Path",
     "delete.cancel": "Cancel",
     "delete.confirm": "Delete record",
@@ -1068,7 +1234,6 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "branch.switching": "Switching...",
     "menu.viewDiff": "View diff",
     "menu.ignoreFile": "Ignore file",
-    "menu.deleteRecord": "Delete repository record",
     "statusBar.ready": "Ready",
     "error.title": "An error occurred",
     "error.description": "Sorry, the app encountered an unexpected error. Please reload the page.",
@@ -1097,7 +1262,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "change.missing": "Missing",
     "change.unknown": "Unknown",
     "repo.emptyTitle": "No repositories yet",
-    "repo.emptyBody": "Add a Git or SVN working copy. GVMT will detect the type and store it in local SQLite.",
+    "repo.emptyBody": "Add a Git or SVN working copy. 汇栈 will detect the type and store it in local SQLite.",
     "repo.gitDetected": "Git working tree detected",
     "repo.svnDetected": "SVN working copy detected",
     "repo.mixedDetected": "Directory contains both Git and SVN metadata",
@@ -1164,20 +1329,12 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "status.selectFilesToCommit": "Please select files to commit",
     "status.enterCommitMessage": "Please enter a commit message",
     "status.startupReady": "Ready — please add a repository",
-    "status.openedFromContextMenu": "Opened {name} from context menu",
-    "status.enteredCommitFromContextMenu": "Entered commit flow from context menu",
     "status.cloneComplete": "Clone complete",
     "status.pushRetrySuccess": "Push retry succeeded",
     "status.pushRetryFailed": "Push retry failed",
     "status.pushFailedToast": "Local commit succeeded, but Push failed. Please click the retry button",
     "status.commitSuccessToast": "Commit completed",
-    "status.repoOpenedToast": "Opened {name}",
     "status.noDiffInfo": "No diff information found",
-    "status.contextMenuInstalled": "Windows context menu installed",
-    "status.contextMenuNotInstalled": "Windows context menu not installed",
-    "status.contextMenuInstalledToast": "Windows context menu installed",
-    "status.contextMenuRemoved": "Windows context menu removed",
-    "status.contextMenuRemovedToast": "Windows context menu removed",
     "status.pathRecognized": "Path recognized: {path}",
     "status.starting": "Starting...",
     "update.executing": "Executing...",
@@ -1186,24 +1343,22 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "update.remoteClone": "Remote Clone",
     "update.clickToReopen": "Click to reopen progress panel",
     "notification.remoteUpdateAvailable": "Remote update available",
-    "notification.updating": "Updating...",
-    "notification.update": "Update",
-    "forceUpdate.title": "Force Update Confirmation",
-    "forceUpdate.warning1": "Force update will <strong>revert the entire repository</strong> to the latest server version.",
+    "forceUpdate.title": "Confirm reset",
+    "forceUpdate.warning1": "Reset will <strong>revert the entire repository</strong> to the latest server version.",
     "forceUpdate.warning2": "This operation includes three steps:",
     "forceUpdate.step1": "release working copy locks",
     "forceUpdate.step2": "discard all local modifications (irreversible)",
     "forceUpdate.step3": "pull latest from server",
     "forceUpdate.warningLoss": "All uncommitted local changes will be permanently lost.",
-    "forceUpdate.confirmBtn": "Confirm Force Update",
-    "explorer.subtitle": "Universal Version Control Tool",
+    "forceUpdate.confirmBtn": "Confirm reset",
+    "explorer.subtitle": "Manage workspaces and remotes",
     "explorer.cloneRepo": "Clone Remote Repository",
     "explorer.remoteUrl": "Remote Repository URL",
     "explorer.remoteUrlPlaceholder": "https://github.com/user/repo.git or SVN URL",
     "explorer.localDirectory": "Local Directory",
     "explorer.localDirPlaceholder": "Enter or select local directory path...",
     "explorer.selectFolder": "Select folder",
-    "explorer.addRepoBtn": "Add Repository",
+    "explorer.addRepoBtn": "Add repository",
     "explorer.cloneRepoBtn": "Clone Repository",
     "explorer.cloning": "Cloning...",
     "explorer.adding": "Adding...",
@@ -1211,10 +1366,11 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "explorer.repoList": "Repository List",
     "explorer.searchRepo": "Search repositories...",
     "explorer.noMatch": "No matching repos",
-    "explorer.dropHint": "Drag a folder here, or click + to add",
+    "explorer.dropHint": "Drop a folder here, or click Add repository",
     "explorer.editInfo": "Edit info",
     "explorer.openDir": "Open directory",
     "explorer.deleteRecordContext": "Delete record",
+    "explorer.moreActions": "More actions",
     "explorer.editRepo": "Edit Repository",
     "explorer.repoName": "Repository name",
     "explorer.notes": "Notes",
@@ -1252,7 +1408,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "contextMenu.acceptMine": "Keep local version (mine)",
     "contextMenu.acceptBase": "Restore original (base)",
     "contextMenu.markResolved": "Mark resolved (keep current state)",
-    "contextMenu.forceUpdate": "Force Update",
+    "contextMenu.forceUpdate": "Reset",
     "contextMenu.addIgnore": "Add to ignore",
     "contextMenu.ignoreExt": "Ignore files with same extension (*{ext})",
     "contextMenu.resetTitle": "Confirm reset?",
@@ -1260,7 +1416,7 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "contextMenu.confirmReset": "Confirm Reset",
     "contextMenu.revertFailed": "Revert failed",
     "contextMenu.resolveFailed": "Resolve failed",
-    "contextMenu.forceUpdateFailed": "Force update failed",
+    "contextMenu.forceUpdateFailed": "Reset failed",
     "contextMenu.stashFailed": "Stash failed",
     "contextMenu.resetFailed": "Reset failed",
     "contextMenu.gitStashPush": "Git Stash Push (save changes)",
@@ -1287,6 +1443,15 @@ const resources: Record<AppLanguage, Record<TranslationKey, string>> = {
     "summary.loading": "Loading...",
     "summary.noCommits": "No commits",
     "general.changedFiles": "Changed files ({count})",
+    "review.copyRemote": "Copy remote URL",
+    "changes.emptyClean": "Working copy is clean",
+    "changes.emptyCleanHint": "Changed files will be listed here.",
+    "changes.emptyNoMatch": "No matching files",
+    "activity.theme": "Theme",
+    "review.workCopy": "Working copy",
+    "review.remoteLatest": "Latest in remote",
+    "notification.behind": "{count} revision(s) behind remote",
+    "notification.updateNow": "Update now",
   },
 };
 

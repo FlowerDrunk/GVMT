@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Repository } from "../../lib/api";
 import {
   getQualityScripts,
@@ -6,13 +6,18 @@ import {
   deleteQualityScript,
   runQualityScript,
   runAllQualityScripts,
+  isTauriRuntime,
   QUALITY_SCRIPT_TEMPLATES,
   type QualityScript,
+  type QualityScriptOutputEvent,
   type QualityScriptResult,
 } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
 import { GitHubPanel } from "../workspace/GitHubPanel";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
+import { Modal, ModalHeading } from "../shared/Modal";
+import { ThemedSelect } from "../shared/ThemedSelect";
 
 interface ReviewPaneProps {
   selectedRepository: Repository | undefined;
@@ -24,7 +29,8 @@ export function ReviewPane({ selectedRepository, t }: ReviewPaneProps) {
     selectedRepository?.vcsType === "git" || selectedRepository?.vcsType === "mixed";
 
   return (
-    <aside className="context-pane">
+    <aside className="context-pane review-pane">
+      <QualityScriptsCard selectedRepository={selectedRepository} t={t} />
       {isGitRepo ? (
         <ReviewCard
           icon={<GitHubIcon />}
@@ -35,15 +41,13 @@ export function ReviewPane({ selectedRepository, t }: ReviewPaneProps) {
           <GitHubPanel selectedRepository={selectedRepository} t={t} />
         </ReviewCard>
       ) : null}
-
-      <QualityScriptsCard selectedRepository={selectedRepository} t={t} />
     </aside>
   );
 }
 
 // ── ReviewCard wrapper ──────────────────────────────────────────────────
 
-function ReviewCard({ icon, title, summary, children, t }: {
+function ReviewCard({ icon, title, summary, children }: {
   icon: React.ReactNode;
   title: string;
   summary?: string | null;
@@ -82,37 +86,115 @@ function formatGhSummary(remoteUrl: string): string {
   return parts.slice(-2).join("/").replace(".git", "");
 }
 
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 // ── Quality Scripts Card ────────────────────────────────────────────────
 
 function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
   const [scripts, setScripts] = useState<QualityScript[]>([]);
   const [results, setResults] = useState<Partial<Record<number, QualityScriptResult>>>({});
+  const [liveLogs, setLiveLogs] = useState<Partial<Record<number, string[]>>>({});
+  const [openLogIds, setOpenLogIds] = useState<Set<number>>(new Set());
   const [runningIds, setRunningIds] = useState<Set<number>>(new Set());
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [isAdding, setIsAdding] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [editShell, setEditShell] = useState<"cmd" | "powershell">("cmd");
-  const [editScript, setEditScript] = useState("");
+  const finishedRunsRef = useRef<Set<number>>(new Set());
+  const [cardOpen, setCardOpen] = useState(true);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingScript, setEditingScript] = useState<QualityScript | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftShell, setDraftShell] = useState<"cmd" | "powershell">("cmd");
+  const [draftScript, setDraftScript] = useState("");
+  const [draftEnabled, setDraftEnabled] = useState(true);
   const [showTemplates, setShowTemplates] = useState(false);
-  const [cardOpen, setCardOpen] = useState(false);
 
   const loadScripts = useCallback(async () => {
     if (!selectedRepository) { setScripts([]); return; }
     try {
       const data = await getQualityScripts(selectedRepository.id);
-      // scripts 在 render 中直接 .length / .map，畸形响应不能让整个应用白屏
       setScripts(Array.isArray(data) ? data : []);
     } catch { /* ignore */ }
   }, [selectedRepository?.id]);
 
   useEffect(() => { void loadScripts(); }, [loadScripts]);
 
+  useEffect(() => {
+    setResults({});
+    setLiveLogs({});
+    setOpenLogIds(new Set());
+    finishedRunsRef.current.clear();
+  }, [selectedRepository?.id]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<QualityScriptOutputEvent>("quality-script-output", (event) => {
+          const { scriptId, line } = event.payload;
+          if (finishedRunsRef.current.has(scriptId)) return;
+          setLiveLogs((current) => {
+            const next = [...(current[scriptId] ?? []), line];
+            return { ...current, [scriptId]: next.length > 5000 ? next.slice(-5000) : next };
+          });
+        }),
+      )
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  function openLog(id: number) {
+    setOpenLogIds((current) => new Set(current).add(id));
+  }
+
+  function toggleLog(id: number) {
+    setOpenLogIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function fillOutputFromResult(scriptId: number, output: string) {
+    finishedRunsRef.current.add(scriptId);
+    setLiveLogs((current) => ({
+      ...current,
+      [scriptId]: output ? output.split(/\r?\n/) : [],
+    }));
+  }
+
   async function handleRun(id: number) {
+    finishedRunsRef.current.delete(id);
     setRunningIds((s) => new Set(s).add(id));
+    setLiveLogs((current) => ({ ...current, [id]: [] }));
+    openLog(id);
+    setCardOpen(true);
     try {
       const result = await runQualityScript(id);
       setResults((r) => ({ ...r, [id]: result }));
-    } catch { /* ignore */ }
+      fillOutputFromResult(id, result.output);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      finishedRunsRef.current.add(id);
+      setResults((r) => ({ ...r, [id]: { scriptId: id, success: false, output: message, durationMs: 0 } }));
+      setLiveLogs((current) => ({ ...current, [id]: [message] }));
+    }
     setRunningIds((s) => { const next = new Set(s); next.delete(id); return next; });
     void loadScripts();
   }
@@ -120,107 +202,340 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
   async function handleRunAll() {
     if (!selectedRepository) return;
     const enabled = scripts.filter((s) => s.enabled);
+    for (const script of enabled) finishedRunsRef.current.delete(script.id);
     setRunningIds(new Set(enabled.map((s) => s.id)));
-    setCardOpen(true); // auto-expand when running all
+    setLiveLogs((current) => {
+      const next = { ...current };
+      for (const script of enabled) next[script.id] = [];
+      return next;
+    });
+    setOpenLogIds((current) => {
+      const next = new Set(current);
+      for (const script of enabled) next.add(script.id);
+      return next;
+    });
+    setCardOpen(true);
     try {
       const allResults = await runAllQualityScripts(selectedRepository.id);
-      for (const r of allResults) { setResults((prev) => ({ ...prev, [r.scriptId]: r })); }
-    } catch { /* ignore */ }
+      for (const r of allResults) {
+        setResults((prev) => ({ ...prev, [r.scriptId]: r }));
+        fillOutputFromResult(r.scriptId, r.output);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      for (const script of enabled) finishedRunsRef.current.add(script.id);
+      if (enabled[0]) {
+        setResults((prev) => ({ ...prev, [enabled[0].id]: { scriptId: enabled[0].id, success: false, output: message, durationMs: 0 } }));
+        setLiveLogs((current) => ({ ...current, [enabled[0].id]: [message] }));
+      }
+    }
     setRunningIds(new Set());
     void loadScripts();
   }
 
-  function startAdd() { setIsAdding(true); setEditingId(null); setEditName(""); setEditShell("cmd"); setEditScript(""); setCardOpen(true); }
-  function startEdit(s: QualityScript) { setIsAdding(false); setEditingId(s.id); setEditName(s.name); setEditShell(s.shell); setEditScript(s.script); setCardOpen(true); }
+  function startAdd() {
+    setEditingScript(null);
+    setDraftName("");
+    setDraftShell("cmd");
+    setDraftScript("");
+    setDraftEnabled(true);
+    setShowTemplates(false);
+    setEditorOpen(true);
+  }
+
+  function startEdit(script: QualityScript) {
+    setEditingScript(script);
+    setDraftName(script.name);
+    setDraftShell(script.shell);
+    setDraftScript(script.script);
+    setDraftEnabled(script.enabled);
+    setShowTemplates(false);
+    setEditorOpen(true);
+  }
+
+  function closeEditor() {
+    setEditorOpen(false);
+    setEditingScript(null);
+    setShowTemplates(false);
+  }
 
   async function handleSaveEdit() {
-    if (!selectedRepository || !editName.trim()) return;
-    await saveQualityScript({ repositoryId: selectedRepository.id, name: editName.trim(), enabled: true, shell: editShell, script: editScript });
-    setIsAdding(false); setEditingId(null); void loadScripts();
-  }
-  async function handleDelete(id: number) { await deleteQualityScript(id); void loadScripts(); }
-  function applyTemplate(name: string, shell: "cmd" | "powershell", script: string) {
-    setEditName(name); setEditShell(shell); setEditScript(script); setShowTemplates(false); setCardOpen(true);
+    if (!selectedRepository || !draftName.trim()) return;
+    await saveQualityScript({
+      id: editingScript?.id,
+      repositoryId: selectedRepository.id,
+      name: draftName.trim(),
+      enabled: draftEnabled,
+      shell: draftShell,
+      script: draftScript,
+    });
+    closeEditor();
+    void loadScripts();
   }
 
-  const passCount = Object.values(results).filter((r) => r?.success).length;
-  const failCount = Object.values(results).filter((r) => r && !r.success).length;
+  async function handleDelete(id: number) {
+    await deleteQualityScript(id);
+    setResults((current) => { const next = { ...current }; delete next[id]; return next; });
+    setLiveLogs((current) => { const next = { ...current }; delete next[id]; return next; });
+    void loadScripts();
+  }
+
+  async function handleDeleteEditing() {
+    if (!editingScript) return;
+    if (!window.confirm(t("review.deleteScriptConfirm"))) return;
+    await handleDelete(editingScript.id);
+    closeEditor();
+  }
+
+  function applyTemplate(name: string, shell: "cmd" | "powershell", script: string) {
+    setDraftName(name);
+    setDraftShell(shell);
+    setDraftScript(script);
+    setShowTemplates(false);
+  }
+
+  const passCount = scripts.filter((s) => results[s.id]?.success ?? s.lastStatus === "pass").length;
+  const failCount = scripts.filter((s) => {
+    const result = results[s.id];
+    return result ? !result.success : s.lastStatus === "fail";
+  }).length;
+  const enabledCount = scripts.filter((s) => s.enabled).length;
   const summary = scripts.length > 0 ? `${passCount} ${t("review.passed")} / ${failCount} ${t("review.failed")}` : null;
+  const isRunningAll = runningIds.size > 0;
 
   return (
-    <section className="review-card">
-      <button className="review-card-header" type="button" onClick={() => setCardOpen(!cardOpen)}>
-        <span className="review-card-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        </span>
-        <strong className="review-card-title">{t("review.qualityScripts")}</strong>
-        {summary ? <span className="review-card-summary">{summary}</span> : null}
-        <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); handleRunAll(); }}
-          disabled={!selectedRepository || scripts.filter((s) => s.enabled).length === 0}>
-          {t("review.runAll")}
-        </Button>
-        <span className="review-card-arrow" data-open={cardOpen}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </span>
-      </button>
-      {cardOpen ? (
-        <div className="review-card-body">
-          <div className="template-picker">
-            <Button variant="secondary" onClick={startAdd} disabled={!selectedRepository}>{t("review.addScript")}</Button>
-            <Button variant="secondary" onClick={() => setShowTemplates(!showTemplates)} disabled={editingId === null && !isAdding}>{t("review.fromTemplate")} ▾</Button>
-            {showTemplates && (
-              <div className="template-dropdown">
-                {QUALITY_SCRIPT_TEMPLATES.map((tmpl, i) => (
-                  <button key={i} onClick={() => applyTemplate(tmpl.name, tmpl.shell, tmpl.script)}>{tmpl.name}</button>
-                ))}
+    <>
+      <section className="review-card quality-review-card">
+        <div className="review-card-header">
+          <button className="review-card-toggle" type="button" onClick={() => setCardOpen(!cardOpen)}>
+            <span className="review-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            </span>
+            <strong className="review-card-title">{t("review.qualityScripts")}</strong>
+            {summary ? <span className="review-card-summary">{summary}</span> : null}
+            <span className="review-card-arrow" data-open={cardOpen}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </span>
+          </button>
+        </div>
+        {cardOpen ? (
+          <div className="review-card-body quality-review-body">
+            <div className="quality-overview">
+              <div className="quality-overview-item">
+                <strong>{scripts.length}</strong>
+                <span>{t("review.scriptLabel")}</span>
               </div>
-            )}
-          </div>
-
-          {(editingId !== null || isAdding) && (
-            <div className="script-editor">
-              <input className="script-name-input" value={editName} onChange={(e) => setEditName(e.target.value)} placeholder={t("review.namePlaceholder")} />
-              <select value={editShell} onChange={(e) => setEditShell(e.target.value as "cmd" | "powershell")}>
-                <option value="cmd">CMD</option><option value="powershell">PowerShell</option>
-              </select>
-              <textarea value={editScript} onChange={(e) => setEditScript(e.target.value)} placeholder={t("review.scriptPlaceholder")} rows={3} />
-              <div className="script-editor-actions">
-                <Button variant="secondary" onClick={handleSaveEdit}>{t("review.save")}</Button>
-                <Button variant="secondary" onClick={() => { setEditingId(null); setIsAdding(false); setEditName(""); }}>{t("commit.cancel")}</Button>
+              <div className="quality-overview-item">
+                <strong>{enabledCount}</strong>
+                <span>{t("review.enabledScripts")}</span>
+              </div>
+              <div className="quality-overview-item pass">
+                <strong>{passCount}</strong>
+                <span>{t("review.passed")}</span>
+              </div>
+              <div className="quality-overview-item fail">
+                <strong>{failCount}</strong>
+                <span>{t("review.failed")}</span>
               </div>
             </div>
-          )}
 
-          <div className="quality-script-list">
-            {scripts.length === 0 ? (
-              <p className="quality-script-empty">{selectedRepository ? t("changes.noMatch") : t("review.notSelected")}</p>
-            ) : (
-              scripts.map((s) => {
-                const running = runningIds.has(s.id);
-                const result = results[s.id];
-                const statusIcon = running ? "⏳" : result ? (result.success ? "✓" : "✗") : "-";
-                const statusLabel = running ? t("general.loading") : result ? (result.success ? t("review.passed") : t("review.failed")) : "-";
-                return (
-                  <div className="quality-script-item" key={s.id}>
-                    <div className="qsi-main">
-                      <span className={`qsi-status ${result?.success ? "pass" : result ? "fail" : ""}`}>{statusIcon} {statusLabel}</span>
-                      <strong>{s.name}</strong><code>{s.shell}</code>
-                      {result ? <small>{result.durationMs}ms</small> : null}
-                    </div>
-                    <div className="qsi-actions">
-                      <Button variant="secondary" onClick={() => handleRun(s.id)} disabled={running}>{running ? "..." : t("review.run")}</Button>
-                      <Button variant="secondary" onClick={() => startEdit(s)}>{t("review.edit")}</Button>
-                      <Button variant="secondary" onClick={() => handleDelete(s.id)}>{t("review.deleteScript")}</Button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+            <div className="quality-toolbar">
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                onClick={handleRunAll}
+                disabled={!selectedRepository || enabledCount === 0 || isRunningAll}
+              >
+                {isRunningAll ? t("general.loading") : t("review.runAll")}
+              </Button>
+              <span className="quality-toolbar-spacer" />
+              <Button variant="secondary" size="sm" type="button" onClick={startAdd} disabled={!selectedRepository}>
+                + {t("review.addScript")}
+              </Button>
+            </div>
+
+            <div className="quality-script-list">
+              {scripts.length === 0 ? (
+                <div className="quality-script-empty">
+                  <p>{selectedRepository ? t("review.noScripts") : t("review.notSelected")}</p>
+                  {selectedRepository ? (
+                    <Button variant="secondary" size="sm" type="button" onClick={startAdd}>
+                      {t("review.addScript")}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                scripts.map((script) => {
+                  const running = runningIds.has(script.id);
+                  const result = results[script.id];
+                  const status = running ? "running" : result ? (result.success ? "pass" : "fail") : script.lastStatus;
+                  const statusLabel = status === "running"
+                    ? t("general.loading")
+                    : status === "pass"
+                      ? t("review.passed")
+                      : status === "fail"
+                        ? t("review.failed")
+                        : t("review.neverRun");
+                  const duration = result?.durationMs ?? script.lastDurationMs;
+                  const savedOutput = result?.output ?? script.lastOutput ?? "";
+                  const logLines = liveLogs[script.id]?.length
+                    ? liveLogs[script.id]!
+                    : savedOutput
+                      ? savedOutput.split(/\r?\n/)
+                      : [];
+                  const commandPreview = script.script.split(/\r?\n/)[0]?.trim() || "—";
+                  return (
+                    <article className={`quality-script-item ${status ?? "idle"} ${script.enabled ? "" : "disabled"}`} key={script.id}>
+                      <div className="qsi-head">
+                        <span className={`qsi-status-badge ${status ?? "idle"}`}>{statusLabel}</span>
+                        <strong title={script.name}>{script.name}</strong>
+                        <span className="qsi-shell">{script.shell === "cmd" ? "CMD" : "PowerShell"}</span>
+                        {!script.enabled ? <span className="qsi-disabled">{t("review.disabled")}</span> : null}
+                      </div>
+                      <code className="qsi-command" title={script.script}>{commandPreview}</code>
+                      <div className="qsi-meta">
+                        {duration !== null ? <span>{duration}ms</span> : null}
+                        <span>{t("review.outputLines", { count: logLines.length })}</span>
+                        {script.updatedAt ? <span>{t("review.updatedAt", { time: formatTimestamp(script.updatedAt) })}</span> : null}
+                      </div>
+                      <div className="qsi-actions">
+                        <Button
+                          variant={script.enabled ? "default" : "secondary"}
+                          size="sm"
+                          type="button"
+                          onClick={() => handleRun(script.id)}
+                          disabled={running || !script.enabled}
+                        >
+                          {running ? t("general.loading") : t("review.run")}
+                        </Button>
+                        <Button variant="secondary" size="sm" type="button" onClick={() => toggleLog(script.id)}>
+                          {openLogIds.has(script.id) ? t("review.hideLog") : t("review.viewLog")}
+                        </Button>
+                        <Button variant="ghost" size="sm" type="button" onClick={() => startEdit(script)}>
+                          {t("review.edit")}
+                        </Button>
+                      </div>
+                      {openLogIds.has(script.id) ? (
+                        <ScriptLog lines={logLines} emptyLabel={running ? t("general.loading") : t("review.noOutput")} />
+                      ) : null}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <Modal
+        open={editorOpen}
+        onClose={closeEditor}
+        labelledBy="quality-editor-title"
+        className="app-dialog quality-editor-dialog"
+      >
+        <ModalHeading
+          eyebrow={t("review.qualityScripts")}
+          title={editingScript ? t("review.editScriptTitle") : t("review.addScript")}
+          titleId="quality-editor-title"
+          onClose={closeEditor}
+          t={t}
+        />
+        <div className="quality-editor-body app-dialog-body">
+          <label className="quality-field">
+            <span>{t("review.scriptName")}</span>
+            <input
+              value={draftName}
+              onChange={(event) => setDraftName(event.target.value)}
+              placeholder={t("review.namePlaceholder")}
+            />
+          </label>
+
+          <div className="quality-field-row">
+            <label className="quality-field">
+              <span>{t("review.shellLabel")}</span>
+              <ThemedSelect
+                value={draftShell}
+                options={[
+                  { value: "cmd", label: "CMD" },
+                  { value: "powershell", label: "PowerShell" },
+                ]}
+                onChange={(value) => setDraftShell(value as "cmd" | "powershell")}
+                ariaLabel={t("review.shellLabel")}
+              />
+            </label>
+            <label className="quality-field quality-enabled-field">
+              <span>{t("review.enabledLabel")}</span>
+              <Switch checked={draftEnabled} onCheckedChange={setDraftEnabled} aria-label={t("review.enabledLabel")} />
+            </label>
+          </div>
+
+          <div className="quality-field">
+            <div className="quality-field-head">
+              <span>{t("review.command")}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                onClick={() => setShowTemplates((current) => !current)}
+              >
+                {t("review.fromTemplate")}
+              </Button>
+            </div>
+            {showTemplates ? (
+              <div className="quality-template-list">
+                {QUALITY_SCRIPT_TEMPLATES.map((template, index) => (
+                  <button
+                    key={`${template.name}-${index}`}
+                    type="button"
+                    onClick={() => applyTemplate(template.name, template.shell, template.script)}
+                  >
+                    {template.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <textarea
+              value={draftScript}
+              onChange={(event) => setDraftScript(event.target.value)}
+              placeholder={t("review.scriptPlaceholder")}
+              rows={8}
+            />
+          </div>
+
+          <div className="quality-editor-actions">
+            {editingScript ? (
+              <Button variant="ghost" size="sm" type="button" className="quality-delete-btn" onClick={handleDeleteEditing}>
+                {t("review.deleteScript")}
+              </Button>
+            ) : null}
+            <span className="quality-toolbar-spacer" />
+            <Button variant="secondary" size="sm" type="button" onClick={closeEditor}>
+              {t("commit.cancel")}
+            </Button>
+            <Button variant="default" size="sm" type="button" onClick={handleSaveEdit} disabled={!draftName.trim()}>
+              {t("review.save")}
+            </Button>
           </div>
         </div>
-      ) : null}
-    </section>
+      </Modal>
+    </>
+  );
+}
+
+function ScriptLog({ lines, emptyLabel }: { lines: string[]; emptyLabel: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [lines.length]);
+
+  return (
+    <pre className="qsi-log" ref={ref}>
+      {lines.length > 0 ? lines.join("\n") : emptyLabel}
+    </pre>
   );
 }

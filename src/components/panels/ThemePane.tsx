@@ -1,24 +1,42 @@
 import { useEffect, useRef, useState } from "react";
-import type { AppSettings } from "../../hooks/useSettings";
+import type { LayoutStyle } from "../../hooks/useSettings";
 import type { Translator } from "../../lib/i18n";
 import {
   DEFAULT_CUSTOM_THEME_JSON,
+  FOREST_THEME_JSON,
   useTheme,
+  type FontPreference,
 } from "../../lib/theme";
 import { Button } from "../ui/button";
 import { Modal, ModalHeading } from "../shared/Modal";
+import { ThemedSelect } from "../shared/ThemedSelect";
 
 interface ThemePaneProps {
   open: boolean;
   onClose: () => void;
+  layoutStyle: LayoutStyle;
+  onLayoutStyleChange: (style: LayoutStyle) => void;
   t: Translator;
-  settings: AppSettings;
-  onUpdateSettings: (patch: Partial<AppSettings>) => void;
 }
 
 /* ── saved themes persistence ── */
 
 const SAVED_THEMES_KEY = "gvmt-saved-themes";
+
+const FONT_OPTIONS: Array<{ value: FontPreference; label: string; sample?: string }> = [
+  { value: "theme", label: "跟随主题" },
+  { value: "system", label: "系统默认（Segoe UI）", sample: '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei", sans-serif' },
+  { value: "sans", label: "无衬线（思源黑体 / 苹方）", sample: '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif' },
+  { value: "serif", label: "衬线（宋体 / Noto Serif）", sample: '"Noto Serif SC", "Songti SC", "SimSun", serif' },
+  { value: "kai", label: "楷体", sample: '"KaiTi", "Kaiti SC", "STKaiti", serif' },
+  { value: "fangsong", label: "仿宋", sample: '"FangSong", "STFangsong", serif' },
+  { value: "dengxian", label: "等线", sample: '"DengXian", "Microsoft YaHei", sans-serif' },
+  { value: "youyuan", label: "幼圆", sample: '"YouYuan", "Yuanti SC", "Microsoft YaHei", sans-serif' },
+  { value: "simhei", label: "黑体", sample: '"SimHei", "Heiti SC", "Microsoft YaHei", sans-serif' },
+  { value: "lishu", label: "隶书", sample: '"LiSu", "STLiti", serif' },
+  { value: "xingkai", label: "行楷", sample: '"STXingkai", "KaiTi", serif' },
+  { value: "mono", label: "等宽（Cascadia / Consolas）", sample: '"Cascadia Code", "JetBrains Mono", Consolas, monospace' },
+];
 
 interface SavedTheme {
   name: string;
@@ -72,9 +90,111 @@ const THEME_PRESETS: Preset[] = [
   {
     name: "default",
     label: "默认",
-    color: "#2563eb",
-    bgColor: "#f6f7f9",
+    color: "#4f46e5",
+    bgColor: "#faf7f2",
     json: DEFAULT_CUSTOM_THEME_JSON,
+  },
+  {
+    name: "journal",
+    label: "期刊",
+    color: "#B8342E",
+    bgColor: "#FCFAF8",
+    json: JSON.stringify({
+      algorithm: "light",
+      token: {
+        presetName: "journal",
+        colorPrimary: "#B8342E",
+        colorPrimaryHover: "#8B2A25",
+        colorPrimaryActive: "#6E211D",
+        colorPrimaryBg: "#F7ECE9",
+        colorPrimaryBgHover: "#F0DFDB",
+        colorPrimaryBorder: "#D9A39D",
+        colorPrimaryBorderHover: "#C97F77",
+        colorSuccess: "#4F7A4A",
+        colorError: "#B8342E",
+        colorErrorBg: "#F9E8E6",
+        colorErrorBorder: "#E3B7B2",
+        colorWarning: "#B7791F",
+        colorTextBase: "#2B2420",
+        colorTextSecondary: "#6B5F55",
+        colorTextTertiary: "#8C8075",
+        colorBgBase: "#FCFAF8",
+        colorBgContainer: "#FFFDF9",
+        colorBgElevated: "#FFFDF9",
+        colorBgMuted: "#F4EEE5",
+        colorBgSoft: "#F8F3EB",
+        colorRail: "#F7F1E8",
+        colorBgGlass: "#FFFDF9",
+        colorBorder: "#E8E0D5",
+        colorBorderSecondary: "#F0E9DF",
+        borderRadius: 8,
+        borderRadiusSM: 6,
+        borderRadiusLG: 14,
+        borderRadiusPill: 999,
+        boxShadow: "0 1px 2px rgba(66, 50, 35, 0.06)",
+        fontFamily: "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+        fontFamilyDisplay:
+          "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia, serif",
+        fontFamilyCode: "'Cascadia Code', Consolas, monospace",
+        buttonPrimaryBg: "#B8342E",
+        buttonPrimaryHoverBg: "#8B2A25",
+        buttonSecondaryBg: "#FCFAF8",
+        buttonSecondaryColor: "#B8342E",
+        buttonSecondaryBorderColor: "#D9A39D",
+        buttonBorderRadius: 8,
+      },
+    }),
+  },
+  {
+    name: "8bit",
+    label: "8bit游戏像素",
+    color: "#FF3D81",
+    bgColor: "#080B14",
+    json: JSON.stringify({
+      algorithm: "dark",
+      token: {
+        presetName: "8bit",
+        colorPrimary: "#FF3D81",
+        colorPrimaryHover: "#FF6AA0",
+        colorPrimaryActive: "#E02468",
+        colorPrimaryBg: "#261226",
+        colorPrimaryBgHover: "#35162F",
+        colorPrimaryBorder: "#7A2B5A",
+        colorPrimaryBorderHover: "#FF6AA0",
+        colorSuccess: "#39FF88",
+        colorError: "#FF4D6D",
+        colorErrorBg: "#3A0A18",
+        colorErrorBorder: "#7A1F36",
+        colorWarning: "#FFD166",
+        colorTextBase: "#EAF6FF",
+        colorTextSecondary: "#9FB3C8",
+        colorTextTertiary: "#6F8199",
+        colorBgBase: "#080B14",
+        colorBgContainer: "#0E1424",
+        colorBgElevated: "#121A2C",
+        colorBgMuted: "#141C30",
+        colorBgSoft: "#101828",
+        colorRail: "#050812",
+        colorBgGlass: "#0E1424",
+        colorBorder: "#2A3A5A",
+        colorBorderSecondary: "#1D2942",
+        borderRadius: 0,
+        borderRadiusXS: 0,
+        borderRadiusSM: 0,
+        borderRadiusLG: 0,
+        borderRadiusPill: 0,
+        boxShadow: "2px 2px 0 rgba(0, 229, 255, 0.22)",
+        fontFamily: "'Courier New', 'Lucida Console', monospace",
+        fontFamilyDisplay: "'Courier New', 'Lucida Console', monospace",
+        fontFamilyCode: "'Courier New', 'Lucida Console', monospace",
+        buttonPrimaryBg: "#FF3D81",
+        buttonPrimaryHoverBg: "#FF6AA0",
+        buttonSecondaryBg: "#121A2C",
+        buttonSecondaryColor: "#EAF6FF",
+        buttonSecondaryBorderColor: "#2A3A5A",
+        buttonBorderRadius: 0,
+      },
+    }),
   },
   {
     name: "candy",
@@ -88,7 +208,7 @@ const THEME_PRESETS: Preset[] = [
     label: "森林绿",
     color: "#2b9348",
     bgColor: "#edf7f0",
-    json: JSON.stringify({ algorithm: "light", token: { colorPrimary: "#2b9348", colorPrimaryHover: "#1a7a36", colorPrimaryActive: "#0f5d27", colorPrimaryBg: "#edf7f0", colorPrimaryBgHover: "#d8efe0", colorPrimaryBorder: "#a3d9b1", colorPrimaryBorderHover: "#6cbd84", colorSuccess: "#38b000", colorError: "#e63946", colorErrorBg: "#fce4e6", colorErrorBorder: "#f5b7bd", colorTextBase: "#1a3320", colorBgBase: "#f5faf6", colorBgContainer: "#ffffff", colorBorder: "#c8e0cf", colorBorderSecondary: "#dcebe1", borderRadius: 8, borderRadiusSM: 6, borderRadiusLG: 12, buttonPrimaryBg: "#2b9348", buttonPrimaryHoverBg: "#1a7a36", buttonSecondaryBg: "#edf7f0", buttonSecondaryColor: "#2b9348", buttonSecondaryBorderColor: "#a3d9b1", buttonBorderRadius: 8 } }),
+    json: FOREST_THEME_JSON,
   },
   {
     name: "ocean",
@@ -197,8 +317,9 @@ function updateToken(json: string, key: string, value: string | number): string 
 
 /* ── component ── */
 
-export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: ThemePaneProps) {
-  const { customThemeJson, customThemeError, setCustomThemeJson, resetCustomTheme, previewTheme } = useTheme();
+export function ThemeDialog({ open, onClose, layoutStyle, onLayoutStyleChange, t }: ThemePaneProps) {
+  const { customThemeJson, customThemeError, font, setFont, setCustomThemeJson, resetCustomTheme, previewTheme } = useTheme();
+  const selectedFontOption = FONT_OPTIONS.find((option) => option.value === font);
 
   // The initial "applied" JSON — user's last saved theme, or "" = no custom theme
   const [appliedJson, setAppliedJson] = useState(customThemeJson || "");
@@ -213,6 +334,15 @@ export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: Th
 
   // Has the draft diverged from what's applied?
   const hasUnsavedChanges = themeDraft !== appliedJson;
+
+  const activePresetName = (() => {
+    if (!appliedJson) return "default";
+    try {
+      return JSON.parse(appliedJson)?.token?.presetName ?? "";
+    } catch {
+      return "";
+    }
+  })();
 
   // Revert preview when dialog closes without applying
   useEffect(() => {
@@ -297,6 +427,48 @@ export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: Th
         t={t}
       />
       <div className="theme-dialog-body">
+        {/* ── 字体 ── */}
+        <section className="theme-dialog-section">
+          <div className="section-title"><span>字体</span><span className="theme-section-hint">下拉选择 · 实时生效</span></div>
+          <div className="font-select-row">
+            <ThemedSelect
+              className="font-select"
+              value={font}
+              options={FONT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              onChange={(value) => setFont(value as FontPreference)}
+              ariaLabel="字体"
+            />
+            <span
+              className="font-preview"
+              style={selectedFontOption?.sample ? { fontFamily: selectedFontOption.sample } : undefined}
+            >
+              Aa 字体预览 0123
+            </span>
+          </div>
+        </section>
+
+        {/* ── 界面布局 ── */}
+        <section className="theme-dialog-section">
+          <div className="section-title"><span>界面布局</span></div>
+          <div className="layout-choice-grid">
+            {([
+              { value: "mission", label: "任务流", hint: "任务卡 + 活动时间线" },
+              { value: "flat", label: "极简", hint: "单条工具栏 + 连续卡片" },
+            ] as const).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`layout-choice ${layoutStyle === option.value ? "active" : ""}`}
+                aria-pressed={layoutStyle === option.value}
+                onClick={() => onLayoutStyleChange(option.value)}
+              >
+                <strong>{option.label}</strong>
+                <small>{option.hint}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+
         {/* ── 预设主题 ── */}
         <section className="theme-dialog-section">
           <div className="section-title"><span>预设主题</span></div>
@@ -305,11 +477,17 @@ export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: Th
               <button
                 key={preset.name}
                 type="button"
-                className="theme-preset-card"
+                className={`theme-preset-card ${(preset.name === "default" ? !appliedJson : activePresetName === preset.name) ? "active" : ""}`}
                 onClick={() => handleSelectPreset(preset)}
                 title={preset.label}
+                aria-pressed={preset.name === "default" ? !appliedJson : activePresetName === preset.name}
               >
-                <span className="theme-preset-swatch" style={{ backgroundColor: preset.color }} />
+                <span
+                  className="theme-preset-swatch"
+                  style={{
+                    background: `linear-gradient(135deg, ${preset.color} 0 55%, ${preset.bgColor} 55% 100%)`,
+                  }}
+                />
                 <span className="theme-preset-label">{preset.label}</span>
               </button>
             ))}
@@ -325,11 +503,17 @@ export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: Th
                 <button
                   key={theme.name}
                   type="button"
-                  className="theme-preset-card"
+                  className={`theme-preset-card ${theme.json === appliedJson ? "active" : ""}`}
                   onClick={() => handleSelectSavedTheme(theme)}
                   title={theme.name}
+                  aria-pressed={theme.json === appliedJson}
                 >
-                  <span className="theme-preset-swatch" style={{ backgroundColor: theme.color }} />
+                  <span
+                    className="theme-preset-swatch"
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.color} 0 55%, ${theme.bgColor} 55% 100%)`,
+                    }}
+                  />
                   <span className="theme-preset-label">{theme.name}</span>
                   <button
                     type="button"
@@ -347,154 +531,125 @@ export function ThemeDialog({ open, onClose, t, settings, onUpdateSettings }: Th
           </section>
         ) : null}
 
-        {/* ── 可视化调整 ── */}
-        <section className="theme-dialog-section">
-          <div className="section-title"><span>可视化调整</span></div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>主色调</span>
-              <div className="theme-color-picker-row">
-                <input type="color" className="theme-color-input"
-                  value={getTokenValue(themeDraft, "colorPrimary", "#2563eb")}
-                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorPrimary", e.target.value)); }} />
-                <span className="theme-color-hex">{getTokenValue(themeDraft, "colorPrimary", "#2563eb")}</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>主色悬停</span>
-              <div className="theme-color-picker-row">
-                <input type="color" className="theme-color-input"
-                  value={getTokenValue(themeDraft, "colorPrimaryHover", "#1d4ed8")}
-                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorPrimaryHover", e.target.value)); }} />
-                <span className="theme-color-hex">{getTokenValue(themeDraft, "colorPrimaryHover", "#1d4ed8")}</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>背景色</span>
-              <div className="theme-color-picker-row">
-                <input type="color" className="theme-color-input"
-                  value={getTokenValue(themeDraft, "colorBgBase", "#f6f7f9")}
-                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBgBase", e.target.value)); }} />
-                <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBgBase", "#f6f7f9")}</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>卡片背景</span>
-              <div className="theme-color-picker-row">
-                <input type="color" className="theme-color-input"
-                  value={getTokenValue(themeDraft, "colorBgContainer", "#ffffff")}
-                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBgContainer", e.target.value)); }} />
-                <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBgContainer", "#ffffff")}</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>边框色</span>
-              <div className="theme-color-picker-row">
-                <input type="color" className="theme-color-input"
-                  value={getTokenValue(themeDraft, "colorBorder", "#d1d5db")}
-                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBorder", e.target.value)); }} />
-                <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBorder", "#d1d5db")}</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>圆角</span>
-              <input type="range" className="theme-range-input" min="2" max="24" step="1"
-                value={getNumericToken(themeDraft, "borderRadius", 6)}
-                onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "borderRadius", Number(e.target.value))); }} />
-              <span className="theme-range-value">{getNumericToken(themeDraft, "borderRadius", 6)}px</span>
-            </label>
-          </div>
-
-          <div className="theme-visual-row">
-            <label className="theme-visual-label">
-              <span>按钮圆角</span>
-              <input type="range" className="theme-range-input" min="2" max="20" step="1"
-                value={getNumericToken(themeDraft, "buttonBorderRadius", 6)}
-                onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "buttonBorderRadius", Number(e.target.value))); }} />
-              <span className="theme-range-value">{getNumericToken(themeDraft, "buttonBorderRadius", 6)}px</span>
-            </label>
-          </div>
-
-          {/* unsaved changes indicator + apply / reset buttons */}
-          <div className="theme-visual-actions">
-            <div className={`theme-unsaved-badge ${hasUnsavedChanges ? "visible" : ""}`}>
-              有未保存的修改
+        <details className="theme-dialog-section theme-advanced">
+          <summary className="theme-advanced-summary">自定义调整</summary>
+          <div className="theme-advanced-body">
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>主色调</span>
+                <div className="theme-color-picker-row">
+                  <input type="color" className="theme-color-input"
+                    value={getTokenValue(themeDraft, "colorPrimary", "#4f46e5")}
+                    onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorPrimary", e.target.value)); }} />
+                  <span className="theme-color-hex">{getTokenValue(themeDraft, "colorPrimary", "#4f46e5")}</span>
+                </div>
+              </label>
             </div>
-            <div className="theme-visual-buttons">
-              <Button variant="default" size="sm" type="button" onClick={handleApply} disabled={!hasUnsavedChanges}>
-                应用修改
-              </Button>
-              <Button variant="ghost" size="sm" type="button" onClick={handleResetDraft} disabled={!hasUnsavedChanges}>
-                撤销修改
-              </Button>
-            </div>
-          </div>
-        </section>
 
-        {/* ── 保存新主题 ── */}
-        <section className="theme-dialog-section">
-          <div className="theme-save-row">
-            <Button variant="secondary" size="sm" type="button" onClick={() => { handleApply(); setShowSaveInput(!showSaveInput); setSaveName(""); }}>
-              {showSaveInput ? "取消" : "保存为新主题"}
-            </Button>
-          </div>
-          {showSaveInput ? (
-            <div className="theme-save-form">
-              <input
-                className="theme-save-input" type="text"
-                placeholder="输入主题名称..."
-                value={saveName}
-                onChange={(e) => setSaveName(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") handleSaveCustomTheme(); }}
-                autoFocus
-              />
-              <Button variant="default" type="button" size="sm" onClick={handleSaveCustomTheme} disabled={!saveName.trim()}>
-                保存
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>主色悬停</span>
+                <div className="theme-color-picker-row">
+                  <input type="color" className="theme-color-input"
+                    value={getTokenValue(themeDraft, "colorPrimaryHover", "#4338ca")}
+                    onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorPrimaryHover", e.target.value)); }} />
+                  <span className="theme-color-hex">{getTokenValue(themeDraft, "colorPrimaryHover", "#4338ca")}</span>
+                </div>
+              </label>
+            </div>
+
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>背景色</span>
+                <div className="theme-color-picker-row">
+                  <input type="color" className="theme-color-input"
+                    value={getTokenValue(themeDraft, "colorBgBase", "#faf7f2")}
+                    onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBgBase", e.target.value)); }} />
+                  <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBgBase", "#faf7f2")}</span>
+                </div>
+              </label>
+            </div>
+
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>卡片背景</span>
+                <div className="theme-color-picker-row">
+                  <input type="color" className="theme-color-input"
+                    value={getTokenValue(themeDraft, "colorBgContainer", "#fffdf9")}
+                    onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBgContainer", e.target.value)); }} />
+                  <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBgContainer", "#fffdf9")}</span>
+                </div>
+              </label>
+            </div>
+
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>边框色</span>
+                <div className="theme-color-picker-row">
+                  <input type="color" className="theme-color-input"
+                    value={getTokenValue(themeDraft, "colorBorder", "#e9e1d6")}
+                    onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "colorBorder", e.target.value)); }} />
+                  <span className="theme-color-hex">{getTokenValue(themeDraft, "colorBorder", "#e9e1d6")}</span>
+                </div>
+              </label>
+            </div>
+
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>圆角</span>
+                <input type="range" className="theme-range-input" min="0" max="24" step="1"
+                  value={getNumericToken(themeDraft, "borderRadius", 10)}
+                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "borderRadius", Number(e.target.value))); }} />
+                <span className="theme-range-value">{getNumericToken(themeDraft, "borderRadius", 10)}px</span>
+              </label>
+            </div>
+
+            <div className="theme-visual-row">
+              <label className="theme-visual-label">
+                <span>按钮圆角</span>
+                <input type="range" className="theme-range-input" min="0" max="20" step="1"
+                  value={getNumericToken(themeDraft, "buttonBorderRadius", 8)}
+                  onChange={(e) => { previewJson(updateToken(themeDraftRef.current, "buttonBorderRadius", Number(e.target.value))); }} />
+                <span className="theme-range-value">{getNumericToken(themeDraft, "buttonBorderRadius", 8)}px</span>
+              </label>
+            </div>
+
+            <div className="theme-visual-actions">
+              <div className={`theme-unsaved-badge ${hasUnsavedChanges ? "visible" : ""}`}>
+                有未保存的修改
+              </div>
+              <div className="theme-visual-buttons">
+                <Button variant="default" size="sm" type="button" onClick={handleApply} disabled={!hasUnsavedChanges}>
+                  应用修改
+                </Button>
+                <Button variant="ghost" size="sm" type="button" onClick={handleResetDraft} disabled={!hasUnsavedChanges}>
+                  撤销修改
+                </Button>
+              </div>
+            </div>
+
+            <div className="theme-save-row">
+              <Button variant="secondary" size="sm" type="button" onClick={() => { handleApply(); setShowSaveInput(!showSaveInput); setSaveName(""); }}>
+                {showSaveInput ? "取消" : "保存为新主题"}
               </Button>
             </div>
-          ) : null}
-        </section>
-
-        {/* ── 设置 ── */}
-        <section className="theme-dialog-section">
-          <div className="section-title"><span>设置</span></div>
-          <div className="theme-setting-row">
-            <label className="theme-setting-label">
-              <span>语言</span>
-              <select className="theme-select" value={settings.language}
-                onChange={(e) => onUpdateSettings({ language: e.currentTarget.value as "zh-CN" | "en-US" })}>
-                <option value="zh-CN">简体中文</option>
-                <option value="en-US">English</option>
-              </select>
-            </label>
+            {showSaveInput ? (
+              <div className="theme-save-form">
+                <input
+                  className="theme-save-input" type="text"
+                  placeholder="输入主题名称..."
+                  value={saveName}
+                  onChange={(e) => setSaveName(e.currentTarget.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleSaveCustomTheme(); }}
+                  autoFocus
+                />
+                <Button variant="default" type="button" size="sm" onClick={handleSaveCustomTheme} disabled={!saveName.trim()}>
+                  保存
+                </Button>
+              </div>
+            ) : null}
           </div>
-          <div className="theme-setting-row">
-            <label className="theme-setting-label">
-              <span>变更列表</span>
-              <select className="theme-select" value={settings.defaultViewMode}
-                onChange={(e) => onUpdateSettings({ defaultViewMode: e.currentTarget.value as "flat" | "tree" })}>
-                <option value="flat">平铺</option>
-                <option value="tree">树形</option>
-              </select>
-            </label>
-          </div>
-        </section>
+        </details>
 
       </div>
     </Modal>

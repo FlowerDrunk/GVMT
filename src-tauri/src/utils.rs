@@ -50,35 +50,6 @@ pub fn now_epoch_seconds() -> u64 {
         .unwrap_or_default()
 }
 
-pub fn combine_command_streams(stdout: &str, stderr: &str) -> String {
-    match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => stdout.trim().to_string(),
-        (true, false) => stderr.trim().to_string(),
-        (false, false) => format!("{}\n\n{}", stdout.trim(), stderr.trim()),
-    }
-}
-
-pub fn summarize_check_output(output: &str) -> String {
-    const MAX_LINES: usize = 80;
-    const MAX_CHARS: usize = 12_000;
-
-    let lines = output.lines().collect::<Vec<_>>();
-    let tail = if lines.len() > MAX_LINES {
-        lines[lines.len() - MAX_LINES..].join("\n")
-    } else {
-        output.to_string()
-    };
-
-    let mut chars = tail.chars().collect::<Vec<_>>();
-    if chars.len() > MAX_CHARS {
-        chars = chars[chars.len() - MAX_CHARS..].to_vec();
-        format!("...{}", chars.into_iter().collect::<String>())
-    } else {
-        tail
-    }
-}
-
 pub fn slice_from_char(value: &str, char_index: usize) -> Option<&str> {
     if char_index == 0 {
         return Some(value);

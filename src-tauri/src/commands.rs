@@ -3,7 +3,7 @@ use rusqlite::params;
 use crate::command_exec::run_command_args;
 use crate::utils::{summarize_changes};
 use crate::{
-    db, file_browser, git, ignore, svn, windows,
+    db, file_browser, git, ignore, svn,
 };
 use crate::models::{
     AddIgnoreRuleRequest, AddRepositoryInput, BranchInfo, RemoveIgnoreRuleRequest,
@@ -11,9 +11,35 @@ use crate::models::{
     OperationResult as OpResult, QualityScript, QualityScriptInput, QualityScriptResult,
     Repository, RepositoryDiff, RepositoryDirectory, RepositoryFilePreview, RepositoryStatus,
     RepositoryStatusSummary,
-    SaveCommitHooksRequest, StartupContext, TestHookResult, UpdateGitignoreRequest, WindowsContextMenuStatus,
+    SaveCommitHooksRequest, TestHookResult, UpdateGitignoreRequest,
 };
 use tauri::{AppHandle, Emitter};
+#[tauri::command]
+pub fn set_native_titlebar_theme(
+    window: tauri::WebviewWindow,
+    dark: bool,
+    caption_color: Option<String>,
+    text_color: Option<String>,
+    border_color: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+        crate::windows::set_window_titlebar_theme(
+            hwnd,
+            dark,
+            caption_color.as_deref(),
+            text_color.as_deref(),
+            border_color.as_deref(),
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, dark, caption_color, text_color, border_color);
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub async fn cancel_operation(repository_id: Option<i64>) -> Result<(), String> {
     let killed = match repository_id {
@@ -651,6 +677,21 @@ pub async fn get_repository_status(app: AppHandle, id: i64) -> Result<Repository
     .await
 }
 
+#[tauri::command]
+pub async fn get_repository_revision(app: AppHandle, id: i64) -> Result<Option<String>, String> {
+    run_blocking(move || {
+        let connection = db::open_database(&app)?;
+        let repository = db::find_repository_by_id(&connection, id)?
+            .ok_or_else(|| "未找到需要读取版本的仓库".to_string())?;
+        if repository.vcs_type != "svn" {
+            return Ok(None);
+        }
+        // 只读 SQLite 快照，不运行 svn.exe；避免排在长时间的 status 扫描之后。
+        Ok(svn::svn_local_revision(&repository.path))
+    })
+    .await
+}
+
 // ── Diff ──────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -720,7 +761,7 @@ pub async fn commit_repository(
 
         for hook in &hooks {
             if hook.hook_type == "pre-commit" && hook.enabled && !hook.script.trim().is_empty() {
-                match crate::command_exec::execute_script(&hook.shell, &hook.script) {
+                match crate::command_exec::execute_script(&hook.shell, &hook.script, Some(&repository.path)) {
                     Ok((true, output)) => {
                         db::insert_operation_log(
                             &connection, Some(id), "pre-commit-hook", &repository.vcs_type,
@@ -804,7 +845,7 @@ pub async fn commit_repository(
         if commit_success {
             for hook in &hooks {
                 if hook.hook_type == "post-commit" && hook.enabled && !hook.script.trim().is_empty() {
-                    match crate::command_exec::execute_script(&hook.shell, &hook.script) {
+                    match crate::command_exec::execute_script(&hook.shell, &hook.script, Some(&repository.path)) {
                         Ok((true, output)) => {
                             db::insert_operation_log(
                                 &connection, Some(id), "post-commit-hook", &repository.vcs_type,
@@ -930,32 +971,6 @@ pub async fn update_repository(app: AppHandle, id: i64, depth: Option<String>) -
         Ok(results)
     })
     .await
-}
-
-// ── Startup Context ───────────────────────────────────────────────────────
-
-#[tauri::command]
-pub fn consume_startup_context() -> Result<Option<StartupContext>, String> {
-    let mutex = crate::startup::get_startup_context_mutex();
-    let mut context = mutex.lock().map_err(|error| error.to_string())?;
-    Ok(context.take())
-}
-
-// ── Windows Context Menu ──────────────────────────────────────────────────
-
-#[tauri::command]
-pub async fn get_windows_context_menu_status() -> Result<WindowsContextMenuStatus, String> {
-    run_blocking(windows::get_windows_context_menu_status_impl).await
-}
-
-#[tauri::command]
-pub async fn install_windows_context_menu() -> Result<WindowsContextMenuStatus, String> {
-    run_blocking(windows::install_windows_context_menu_impl).await
-}
-
-#[tauri::command]
-pub async fn uninstall_windows_context_menu() -> Result<WindowsContextMenuStatus, String> {
-    run_blocking(windows::uninstall_windows_context_menu_impl).await
 }
 
 #[tauri::command]
@@ -1205,9 +1220,22 @@ pub async fn save_commit_hooks(app: AppHandle, input: SaveCommitHooksRequest) ->
 }
 
 #[tauri::command]
-pub async fn test_hook_script(shell: String, script: String) -> Result<TestHookResult, String> {
+pub async fn test_hook_script(
+    app: AppHandle,
+    repository_id: Option<i64>,
+    shell: String,
+    script: String,
+) -> Result<TestHookResult, String> {
     run_blocking(move || {
-        let (success, output) = crate::command_exec::execute_script(&shell, &script)?;
+        let repository_path = match repository_id {
+            Some(id) => {
+                let connection = db::open_database(&app)?;
+                db::find_repository_by_id(&connection, id)?.map(|repository| repository.path)
+            }
+            None => None,
+        };
+        let (success, output) =
+            crate::command_exec::execute_script(&shell, &script, repository_path.as_deref())?;
         Ok(TestHookResult { success, output })
     })
     .await
@@ -1244,19 +1272,46 @@ pub async fn delete_quality_script(app: AppHandle, id: i64) -> Result<(), String
     .await
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptOutputEvent {
+    pub script_id: i64,
+    pub line: String,
+}
+
 #[tauri::command]
 pub async fn run_quality_script(app: AppHandle, id: i64) -> Result<QualityScriptResult, String> {
     run_blocking(move || {
         let connection = db::open_database(&app)?;
         let mut statement = connection
-            .prepare("SELECT id, shell, script FROM quality_scripts WHERE id = ?1")
+            .prepare(
+                "SELECT q.id, q.shell, q.script, r.path
+                 FROM quality_scripts q
+                 JOIN repositories r ON r.id = q.repository_id
+                 WHERE q.id = ?1",
+            )
             .map_err(|error| error.to_string())?;
-        let (script_id, shell, script): (i64, String, String) = statement
-            .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        let (script_id, shell, script, repository_path): (i64, String, String, String) = statement
+            .query_row(params![id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
             .map_err(|error| format!("未找到质量检查脚本: {error}"))?;
 
         let start = std::time::Instant::now();
-        let (success, output) = crate::command_exec::execute_script(&shell, &script)?;
+        let (success, output) = crate::command_exec::execute_script_streaming(
+            &shell,
+            &script,
+            Some(&repository_path),
+            &mut |line| {
+                let _ = app.emit(
+                    "quality-script-output",
+                    ScriptOutputEvent {
+                        script_id,
+                        line: line.to_string(),
+                    },
+                );
+            },
+        )?;
         let duration_ms = start.elapsed().as_millis().min(u128::from(i64::MAX as u64)) as i64;
 
         db::update_quality_script_result(&connection, script_id, success, duration_ms, &output)?;
@@ -1270,6 +1325,8 @@ pub async fn run_quality_script(app: AppHandle, id: i64) -> Result<QualityScript
 pub async fn run_all_quality_scripts(app: AppHandle, repository_id: i64) -> Result<Vec<QualityScriptResult>, String> {
     run_blocking(move || {
         let connection = db::open_database(&app)?;
+        let repository = db::find_repository_by_id(&connection, repository_id)?
+            .ok_or_else(|| "未找到仓库".to_string())?;
         let scripts = db::get_quality_scripts(&connection, repository_id)?;
         let mut results = Vec::new();
 
@@ -1278,15 +1335,29 @@ pub async fn run_all_quality_scripts(app: AppHandle, repository_id: i64) -> Resu
                 continue;
             }
             let start = std::time::Instant::now();
-            match crate::command_exec::execute_script(&script.shell, &script.script) {
+            let script_id = script.id;
+            match crate::command_exec::execute_script_streaming(
+                &script.shell,
+                &script.script,
+                Some(&repository.path),
+                &mut |line| {
+                    let _ = app.emit(
+                        "quality-script-output",
+                        ScriptOutputEvent {
+                            script_id,
+                            line: line.to_string(),
+                        },
+                    );
+                },
+            ) {
                 Ok((success, output)) => {
                     let duration_ms = start.elapsed().as_millis().min(u128::from(i64::MAX as u64)) as i64;
-                    db::update_quality_script_result(&connection, script.id, success, duration_ms, &output)?;
-                    results.push(QualityScriptResult { script_id: script.id, success, output, duration_ms });
+                    db::update_quality_script_result(&connection, script_id, success, duration_ms, &output)?;
+                    results.push(QualityScriptResult { script_id, success, output, duration_ms });
                 }
                 Err(error) => {
                     results.push(QualityScriptResult {
-                        script_id: script.id,
+                        script_id,
                         success: false,
                         output: error,
                         duration_ms: 0,
@@ -1818,11 +1889,6 @@ pub async fn clear_operation_logs(
 // ── GitHub / gh Integration ─────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn check_gh_status() -> Result<crate::gh::GhStatus, String> {
-    run_blocking(|| Ok(crate::gh::check_gh_status())).await
-}
-
-#[tauri::command]
 pub async fn get_gh_repo_info(remote_url: String) -> Result<crate::gh::GhRepoInfo, String> {
     run_blocking(move || crate::gh::get_gh_repo_info(&remote_url)).await
 }
@@ -1929,6 +1995,39 @@ pub async fn open_in_explorer(path: String) -> Result<(), String> {
             .map_err(|e| format!("打开目录失败：{e}"))?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn open_in_terminal(path: String) -> Result<(), String> {
+    let directory = std::path::Path::new(&path);
+    if !directory.is_dir() {
+        return Err("仓库目录不存在或不是文件夹。".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+
+        let mut command = std::process::Command::new("powershell.exe");
+        command.args(["-NoLogo", "-NoExit"]);
+        command.creation_flags(CREATE_NEW_CONSOLE);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.args(["-a", "Terminal"]).arg(directory);
+        command
+    };
+    #[cfg(target_os = "linux")]
+    let mut command = std::process::Command::new("x-terminal-emulator");
+
+    command
+        .current_dir(directory)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("打开终端失败：{error}"))
 }
 
 #[tauri::command]

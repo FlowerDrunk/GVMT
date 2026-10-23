@@ -13,6 +13,7 @@ interface OperationPanelProps {
   onOpenSvnDownload: (target: "tortoise" | "sliksvn") => void;
   onClearHistory: () => void;
   onRetryPush?: () => void;
+  showPersistedByDefault?: boolean;
 }
 
 function formatTimestamp(ts: number) {
@@ -109,8 +110,8 @@ function OperationRow({ summary, vcsType, success, timestamp, onClick, onRetryPu
   );
 }
 
-export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDownload, onClearHistory, onRetryPush }: OperationPanelProps) {
-  const [showPersisted, setShowPersisted] = useState(false);
+export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDownload, onClearHistory, onRetryPush, showPersistedByDefault = false }: OperationPanelProps) {
+  const [showPersisted, setShowPersisted] = useState(showPersistedByDefault);
   const [detailData, setDetailData] = useState<DetailSource | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -123,10 +124,6 @@ export function OperationPanel({ operationResults, persistedLogs, t, onOpenSvnDo
       <OperationDetailModal data={detailData} open={detailOpen} onClose={() => setDetailOpen(false)} t={t} />
 
       <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Operation result</p>
-          <h3>{t("operation.recent")}</h3>
-        </div>
         {hasPersisted ? (
           confirmClear ? (
             <div className="op-clear-confirm">

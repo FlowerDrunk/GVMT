@@ -12,3 +12,8 @@ playwright-report/
 !.env.example
 .claude/
 .vscode
+.agents/
+.commandcode/
+AGENTS.md
+CLAUDE.md
+开发计划.md

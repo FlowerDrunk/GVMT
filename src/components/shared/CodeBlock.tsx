@@ -192,20 +192,49 @@ export function CodeBlock({ content, path, className }: CodeBlockProps) {
 export function DiffCodeBlock({ content, path, className }: CodeBlockProps) {
   const language = detectCodeLanguage(path);
   const lines = content.split(/\r?\n/);
+  let oldLine = 0;
+  let newLine = 0;
+  let numbering = false;
 
   return (
     <pre className={`code-block diff-code-block${className ? ` ${className}` : ""}`} data-language={language}>
       <code>
         {lines.map((line, index) => {
           const lineClassName = diffLineClassName(line);
+          let oldNumber = "";
+          let newNumber = "";
+
+          if (lineClassName === "hunk") {
+            const match = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+            numbering = Boolean(match);
+            if (match) {
+              oldLine = Number(match[1]);
+              newLine = Number(match[2]);
+            }
+          } else if (numbering && lineClassName === "context") {
+            oldNumber = oldLine > 0 ? String(oldLine) : "";
+            newNumber = newLine > 0 ? String(newLine) : "";
+            oldLine += 1;
+            newLine += 1;
+          } else if (numbering && lineClassName === "deleted") {
+            oldNumber = oldLine > 0 ? String(oldLine) : "";
+            oldLine += 1;
+          } else if (numbering && lineClassName === "added") {
+            newNumber = newLine > 0 ? String(newLine) : "";
+            newLine += 1;
+          }
+
           const hasPrefix = lineClassName === "added" || lineClassName === "deleted" || lineClassName === "context";
           const prefix = hasPrefix ? line.slice(0, 1) || " " : "";
           const body = hasPrefix ? line.slice(1) : line;
 
           return (
             <span className={`code-line ${lineClassName}`} key={`${index}-${line.slice(0, 18)}`}>
-              <span className="code-gutter" aria-hidden="true">
-                {index + 1}
+              <span className="code-gutter code-gutter-old" aria-hidden="true">
+                {oldNumber}
+              </span>
+              <span className="code-gutter code-gutter-new" aria-hidden="true">
+                {newNumber}
               </span>
               <span className="code-content">
                 {hasPrefix ? <span className="diff-prefix">{prefix}</span> : null}

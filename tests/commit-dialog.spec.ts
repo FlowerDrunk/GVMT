@@ -69,6 +69,12 @@ const MOCK_REPO_FILES = {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    const storedSettings = localStorage.getItem("gvmt-settings");
+    const settings = storedSettings ? JSON.parse(storedSettings) : {};
+    if (!settings.layoutStyle) settings.layoutStyle = "flat";
+    localStorage.setItem("gvmt-settings", JSON.stringify(settings));
+    localStorage.setItem("gvmt-layout-version", "2");
+
     const repositories = JSON.parse('[{"id":1,"name":"Selection backup","path":"D:\\\\project\\\\Selection backup","vcsType":"svn","remoteUrl":"http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir","branchOrRevision":"101","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00","notes":"","tags":"","pathExists":true},{"id":2,"name":"GVMT","path":"C:\\\\Users\\\\31047\\\\Desktop\\\\GVMT","vcsType":"git","remoteUrl":"https://github.com/FlowerDrunk/GVMT.git","branchOrRevision":"main","createdAt":"2026-04-30 10:00:00","updatedAt":"2026-04-30 10:00:00","notes":"","tags":"","pathExists":true}]');
     const changes = JSON.parse('[{"path":"src/App.tsx","status":"modified","vcsType":"git"},{"path":"src-tauri/src/lib.rs","status":"modified","vcsType":"git"},{"path":"src/styles.css","status":"modified","vcsType":"git"},{"path":"src/components/dialogs/CommitDialog.tsx","status":"modified","vcsType":"git"},{"path":"src/hooks/useCommit.ts","status":"modified","vcsType":"git"},{"path":"new_file.txt","status":"added","vcsType":"git"},{"path":"package.json","status":"modified","vcsType":"git"},{"path":"tsconfig.json","status":"modified","vcsType":"git"},{"path":"CoilCalculatorWrapper/x64/runtime.dat","status":"untracked","vcsType":"svn"},{"path":"docs/guide.md","status":"added","vcsType":"git"},{"path":"docs/api.md","status":"modified","vcsType":"git"},{"path":"deleted_file.txt","status":"deleted","vcsType":"git"}]');
     const repoFiles = JSON.parse('{"repositoryId":1,"path":"","parentPath":null,"entries":[{"name":"src","path":"src","entryType":"directory","size":null,"modifiedAt":1777514400,"children":[]},{"name":"README.md","path":"README.md","entryType":"file","size":3200,"modifiedAt":1777514400,"children":[]}]}');
@@ -76,18 +82,10 @@ test.beforeEach(async ({ page }) => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
       configurable: true,
       value: {
-        invoke: async (command, args) => {
+        invoke: async (command: string, args: Record<string, unknown>) => {
           switch (command) {
             case "list_repositories":
               return repositories;
-            case "consume_startup_context":
-              return null;
-            case "get_windows_context_menu_status":
-              return { supported: true, installed: false, executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe", warning: null };
-            case "install_windows_context_menu":
-              return { supported: true, installed: true, executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe", warning: null };
-            case "uninstall_windows_context_menu":
-              return { supported: true, installed: false, executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe", warning: null };
             case "get_repository_status":
               return {
                 repositoryId: args.id,
@@ -106,10 +104,8 @@ test.beforeEach(async ({ page }) => {
               return { repositoryId: args.id, path: "src/App.tsx", vcsType: "git", status: "modified", content: "--- a/src/App.tsx\n+++ b/src/App.tsx\n@@\n-old\n+new", isBinary: false, warning: null };
             case "get_commit_hooks":
               return [];
-            case "list_quality_checks":
-              return [{ checkType: "typescriptBuild", label: "TypeScript build", command: "npm run build", available: true, unavailableReason: null }];
-            case "run_quality_check":
-              return { checkType: args.checkType, label: "TypeScript build", command: "npm run build", status: "success", success: true, startedAt: 1777514400, finishedAt: 1777514402, durationMs: 1200, summary: "TypeScript build 通过，用时 1.2s", output: "vite build ok", warning: null };
+            case "get_quality_scripts":
+              return [];
             case "delete_repository":
               return null;
             case "commit_repository":
@@ -260,7 +256,7 @@ test("browse modal supports scrolling, select-all and filter", async ({ page }) 
   }
 
   // 关闭浏览弹窗
-  await browseModal.locator(".modal-heading").getByRole("button", { title: "关闭" }).click();
+  await browseModal.locator(".modal-heading").getByRole("button", { name: "关闭" }).click();
   await expect(browseModal).toBeHidden();
 });
 

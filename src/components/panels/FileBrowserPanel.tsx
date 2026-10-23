@@ -273,10 +273,6 @@ export function FileBrowserPanel({
   return (
     <section className="panel file-browser-panel">
       <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Repository files</p>
-          <h3>{t("browser.title")}</h3>
-        </div>
         <div className="file-source-tabs">
           <Button variant={source === "local" ? "default" : "secondary"} size="sm" type="button" onClick={() => setSource("local")}>
             本地

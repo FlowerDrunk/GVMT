@@ -114,20 +114,6 @@ export interface OperationResult {
   advice?: SvnAdvice | null;
 }
 
-export type StartupAction = "open" | "detect" | "update" | "commit";
-
-export interface StartupContext {
-  action: StartupAction;
-  path: string;
-}
-
-export interface WindowsContextMenuStatus {
-  supported: boolean;
-  installed: boolean;
-  executablePath: string | null;
-  warning: string | null;
-}
-
 export interface CommitHook {
   id: number;
   repositoryId: number;
@@ -166,6 +152,7 @@ export interface QualityScript {
 }
 
 export interface QualityScriptInput {
+  id?: number;
   repositoryId: number;
   name: string;
   enabled: boolean;
@@ -178,6 +165,11 @@ export interface QualityScriptResult {
   success: boolean;
   output: string;
   durationMs: number;
+}
+
+export interface QualityScriptOutputEvent {
+  scriptId: number;
+  line: string;
 }
 
 export const QUALITY_SCRIPT_TEMPLATES = [
@@ -245,6 +237,10 @@ export async function openInExplorer(path: string): Promise<void> {
   return invoke<void>("open_in_explorer", { path });
 }
 
+export async function openInTerminal(path: string): Promise<void> {
+  return invoke<void>("open_in_terminal", { path });
+}
+
 export async function cancelOperation(repositoryId?: number): Promise<void> {
   return invoke<void>("cancel_operation", { repositoryId });
 }
@@ -280,6 +276,10 @@ export async function getRepositoryStatus(id: number): Promise<RepositoryStatus>
   return invoke<RepositoryStatus>("get_repository_status", { id });
 }
 
+export async function getRepositoryRevision(id: number): Promise<string | null> {
+  return invoke<string | null>("get_repository_revision", { id });
+}
+
 export async function getRepositoryDiff(id: number, input: DiffRequest): Promise<RepositoryDiff> {
   return invoke<RepositoryDiff>("get_repository_diff", { id, input });
 }
@@ -290,22 +290,6 @@ export async function openSvnCliDownloadPage(target: "tortoise" | "sliksvn"): Pr
 
 export async function updateRepository(id: number, depth?: string): Promise<OperationResult[]> {
   return invoke<OperationResult[]>("update_repository", { id, depth: depth ?? null });
-}
-
-export async function consumeStartupContext(): Promise<StartupContext | null> {
-  return invoke<StartupContext | null>("consume_startup_context");
-}
-
-export async function getWindowsContextMenuStatus(): Promise<WindowsContextMenuStatus> {
-  return invoke<WindowsContextMenuStatus>("get_windows_context_menu_status");
-}
-
-export async function installWindowsContextMenu(): Promise<WindowsContextMenuStatus> {
-  return invoke<WindowsContextMenuStatus>("install_windows_context_menu");
-}
-
-export async function uninstallWindowsContextMenu(): Promise<WindowsContextMenuStatus> {
-  return invoke<WindowsContextMenuStatus>("uninstall_windows_context_menu");
 }
 
 export async function getCommitHooks(repositoryId: number): Promise<CommitHook[]> {
@@ -321,8 +305,8 @@ export interface TestHookResult {
   output: string;
 }
 
-export async function testHookScript(shell: string, script: string): Promise<TestHookResult> {
-  return invoke<TestHookResult>("test_hook_script", { shell, script });
+export async function testHookScript(repositoryId: number | null, shell: string, script: string): Promise<TestHookResult> {
+  return invoke<TestHookResult>("test_hook_script", { repositoryId, shell, script });
 }
 
 export async function getQualityScripts(repositoryId: number): Promise<QualityScript[]> {
@@ -549,13 +533,6 @@ export async function clearOperationLogs(beforeDays?: number): Promise<number> {
 
 // ── GitHub / gh Integration ───────────────────────────────────────────────
 
-export interface GhStatus {
-  installed: boolean;
-  authenticated: boolean;
-  authUser: string | null;
-  error: string | null;
-}
-
 export interface GhOwnerRepo {
   owner: string;
   name: string;
@@ -623,10 +600,6 @@ export interface GitHubRun {
 
 export interface GitHubRunList {
   runs: GitHubRun[];
-}
-
-export async function checkGhStatus(): Promise<GhStatus> {
-  return invoke<GhStatus>("check_gh_status");
 }
 
 export async function getGhRepoInfo(remoteUrl: string): Promise<GhRepoInfo> {

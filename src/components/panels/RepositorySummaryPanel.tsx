@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
-import type { GitCommitLog, Repository } from "../../lib/api";
+import type { GitCommitLog, RemoteUpdateStatus, Repository } from "../../lib/api";
 import { gitLog, svnLog } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
-import { getVcsLabels } from "../../lib/constants";
-import { getEmptyStateCopy, formatRemoteUrlForDisplay, getVcsDescriptions, statusTone } from "../../lib/utils";
+import { getEmptyStateCopy, formatRemoteUrlForDisplay, getVcsDescriptions } from "../../lib/utils";
 
 interface RepositorySummaryPanelProps {
   selectedRepository: Repository | undefined;
   currentReviewState: string;
   currentChangeCount: number;
   t: Translator;
-  onLatestSvnRevision?: (repoId: number, revision: string) => void;
+  latestSvnRevision?: string | null;
+  onResolveRevision?: (repoId: number, revision: string) => void;
+  remoteBehind?: RemoteUpdateStatus | null;
+  onRemoteUpdate?: () => void;
+}
+
+// SVN revision 可能带前导 r（r689），也可能只是数字（101）；其余一律算解析不出
+function parseRevisionNumber(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const digits = value.trim().replace(/^r/i, "");
+  return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
 function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -27,21 +36,26 @@ export function RepositorySummaryPanel({
   currentReviewState,
   currentChangeCount,
   t,
-  onLatestSvnRevision,
+  latestSvnRevision,
+  onResolveRevision,
+  remoteBehind,
+  onRemoteUpdate,
 }: RepositorySummaryPanelProps) {
   const [gitLogs, setGitLogs] = useState<GitCommitLog[]>([]);
   const [isLogLoading, setIsLogLoading] = useState(false);
   const [showLog, setShowLog] = useState(false);
-  const [latestSvnRevision, setLatestSvnRevision] = useState<string | null>(null);
 
   const isGitRepo = selectedRepository?.vcsType === "git" || selectedRepository?.vcsType === "mixed";
   const isSvnRepo = selectedRepository?.vcsType === "svn" || selectedRepository?.vcsType === "mixed";
-  const displayRevision = latestSvnRevision ?? selectedRepository?.branchOrRevision ?? null;
+  const workCopyRevision = selectedRepository?.branchOrRevision || null;
+  const remoteLatestRevision = latestSvnRevision || null;
 
-  function updateRevision(revision: string) {
-    setLatestSvnRevision(revision);
-    if (selectedRepository && onLatestSvnRevision) onLatestSvnRevision(selectedRepository.id, revision);
-  }
+  const workCopyNumber = parseRevisionNumber(workCopyRevision);
+  const remoteLatestNumber = parseRevisionNumber(remoteLatestRevision);
+  const behindCount =
+    workCopyNumber !== null && remoteLatestNumber !== null && remoteLatestNumber - workCopyNumber > 0
+      ? remoteLatestNumber - workCopyNumber
+      : null;
 
   useEffect(() => {
     if (!selectedRepository || !showLog) return;
@@ -52,7 +66,7 @@ export function RepositorySummaryPanel({
       if (isSvnRepo) try {
         const logs = await svnLog(id, 10);
         setGitLogs(logs.map((l) => ({ hash: `r${l.revision}`, author: l.author, date: l.date, message: l.message })));
-        if (logs.length > 0) updateRevision(`r${logs[0].revision}`);
+        if (logs.length > 0) onResolveRevision?.(id, `r${logs[0].revision}`);
       } catch { /* ignore */ }
       setIsLogLoading(false);
     };
@@ -62,21 +76,13 @@ export function RepositorySummaryPanel({
   useEffect(() => {
     if (!selectedRepository || !isSvnRepo || showLog) return;
     let cancelled = false;
-    svnLog(selectedRepository.id, 1).then((logs) => { if (!cancelled && logs.length > 0) updateRevision(`r${logs[0].revision}`); }).catch(() => {});
+    const id = selectedRepository.id;
+    svnLog(id, 1).then((logs) => { if (!cancelled && logs.length > 0) onResolveRevision?.(id, `r${logs[0].revision}`); }).catch(() => {});
     return () => { cancelled = true; };
   }, [selectedRepository?.id]);
 
   return (
     <section className="panel repository-summary-panel">
-      <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Repository info</p>
-          <h3>{selectedRepository?.name ?? t("review.repoInfo")}</h3>
-        </div>
-        <span className={`status-pill ${selectedRepository ? statusTone(selectedRepository.vcsType) : "warning"}`}>
-          {selectedRepository ? getVcsLabels(t)[selectedRepository.vcsType] : t("review.notSelected")}
-        </span>
-      </div>
       {selectedRepository ? (
         <div className="repository-summary-body">
           <dl className="metadata metadata-grid">
@@ -86,14 +92,33 @@ export function RepositorySummaryPanel({
             <MetaRow label={t("review.remote")}>
               <span className="remote-url-value" title={formatRemoteUrlForDisplay(selectedRepository.remoteUrl, t("repo.notDetected"))}>
                 <span className="remote-url-text">{formatRemoteUrlForDisplay(selectedRepository.remoteUrl, t("repo.notDetected"))}</span>
-                <CopyButton value={selectedRepository.remoteUrl ?? ""} title={t("ui.copyAddress")} />
+                <CopyButton value={selectedRepository.remoteUrl ?? ""} title={t("review.copyRemote")} />
               </span>
             </MetaRow>
-            <MetaRow label={t("review.branch")}>
-              <span className="meta-branch">{displayRevision ?? t("review.notDetected")}</span>
+            <MetaRow label={t("review.workCopy")}>
+              <span className="meta-branch">{workCopyRevision ?? t("review.notDetected")}</span>
               <span className="meta-changes">{currentChangeCount} {t("command.changes")}</span>
             </MetaRow>
+            {workCopyRevision || remoteLatestRevision ? (
+              <MetaRow label={t("review.remoteLatest")}>
+                <span className="meta-latest">{remoteLatestRevision ?? t("review.notDetected")}</span>
+              </MetaRow>
+            ) : null}
           </dl>
+
+          {remoteBehind ? (
+            <div className="remote-behind-bar">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+              <span className="remote-behind-text">
+                {behindCount !== null
+                  ? t("notification.behind", { count: behindCount })
+                  : remoteBehind.details ?? t("notification.remoteUpdateAvailable")}
+              </span>
+              <button type="button" className="remote-behind-update-btn" onClick={() => onRemoteUpdate?.()}>
+                {t("notification.updateNow")}
+              </button>
+            </div>
+          ) : null}
 
           {selectedRepository.notes ? (
             <div className="repo-notes">
@@ -153,7 +178,7 @@ function CopyButton({ value, title }: { value: string; title: string }) {
     try { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
   }
   return (
-    <button type="button" className="remote-url-copy" onClick={handleCopy} title={title}>
+    <button type="button" className="remote-url-copy" onClick={handleCopy} aria-label={title} title={title}>
       {copied ? (
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
       ) : (

@@ -1,23 +1,16 @@
 import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeKey, getVcsLabels } from "./lib/constants";
 import { applyDocumentLanguage, createTranslator } from "./lib/i18n";
+import type { Translator } from "./lib/i18n";
 import {
-  addRepository,
   checkRemoteUpdates,
   commitRepository,
-  consumeStartupContext,
-  detectRepository,
-  getRepositoryStatus,
-  getWindowsContextMenuStatus,
-  installWindowsContextMenu,
   isTauriRuntime,
   retryPush,
   stageAllFiles,
   unstageAllFiles,
   unstageFile,
   type RemoteUpdateStatus,
-  type WindowsContextMenuStatus,
-  uninstallWindowsContextMenu,
   updateRepository,
   forceUpdateRepository,
   cloneRepository,
@@ -45,7 +38,7 @@ import { IgnoreDialog } from "./components/dialogs/IgnoreDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { useCommit } from "./hooks/useCommit";
 import { useContextMenu } from "./hooks/useContextMenu";
-import { useVisibleSections } from "./hooks/useVisibleSections";
+import { useVisibleSections, type VisibleSections } from "./hooks/useVisibleSections";
 import { useRepositories } from "./hooks/useRepositories";
 import { useRepositoryStatus } from "./hooks/useRepositoryStatus";
 import { useFileTree } from "./hooks/useFileTree";
@@ -56,8 +49,9 @@ import { useOperationHistory } from "./hooks/useOperationHistory";
 import { useToast } from "./hooks/useToast";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useUpdateProgress } from "./hooks/useUpdateProgress";
-import { useCardOrder } from "./hooks/useCardOrder";
+import { CARD_IDS, useCardCollapse, type CardId } from "./hooks/useCardCollapse";
 import { ToastContainer } from "./components/workspace/ToastContainer";
+import appIcon from "../src-tauri/icons/128x128.png";
 import { ActivityRail } from "./components/layout/ActivityRail";
 import { CommandBar } from "./components/layout/CommandBar";
 import { ExplorerPane } from "./components/panels/ExplorerPane";
@@ -69,11 +63,14 @@ import { ReviewPane } from "./components/panels/ReviewPane";
 import { ThemeDialog } from "./components/panels/ThemePane";
 import { UpdateProgressDialog } from "./components/workspace/UpdateProgressDialog";
 import { OperationPanel, OperationDetailModal, type DetailSource } from "./components/workspace/OperationPanel";
+import { MissionTaskCard } from "./components/workspace/MissionTaskCard";
+import { MissionUpdateBanner } from "./components/workspace/MissionUpdateBanner";
+import { MissionActivityTimeline } from "./components/workspace/MissionActivityTimeline";
+import { ActivityDetailDialog } from "./components/workspace/ActivityDetailDialog";
 import { BranchSwitcher } from "./components/workspace/BranchSwitcher";
 import { StatusBar, IgnoreContextMenuOverlay } from "./components/workspace/StatusBar";
-import { UpdateNotificationPanel } from "./components/workspace/UpdateNotificationPanel";
 import { TabPanel } from "./components/shared/TabPanel";
-import { DraggableCard } from "./components/shared/DraggableCard";
+import { CollapsibleCard } from "./components/shared/CollapsibleCard";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { Button } from "./components/ui/button";
 import { Modal, ModalHeading } from "./components/shared/Modal";
@@ -87,12 +84,10 @@ function AppContent() {
   const [hasInitialized, setHasInitialized] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isThemeOpen, setIsThemeOpen] = useState(false);
+  const [isActivityDialogOpen, setIsActivityDialogOpen] = useState(false);
   const [isBranchSwitcherOpen, setIsBranchSwitcherOpen] = useState(false);
   const [activeSidebarTab, setActiveSidebarTab] = useState<string>("changes");
-  const [windowsContextMenuStatus, setWindowsContextMenuStatus] = useState<WindowsContextMenuStatus | null>(null);
-  const [isWindowsContextMenuLoading, setIsWindowsContextMenuLoading] = useState(false);
   const [status, setStatus] = useState(t("status.starting"));
-  const startupContextHandledRef = useRef(false);
 
   const { visibleSections, toggleSection } = useVisibleSections();
   const ignoreContextMenu = useContextMenu<{ path: string; vcsType: VcsType; status?: ChangeStatus }>();
@@ -129,6 +124,7 @@ function AppContent() {
     setIsLoading,
     t,
     onOperationFailure: showOperationFailure,
+    onRepositoryUpdated: repo.refreshLocalRevision,
   });
 
   const changedFiles = statusHook.repositoryStatus?.changes ?? [];
@@ -142,6 +138,25 @@ function AppContent() {
   const [isCloning, setIsCloning] = useState(false);
   const [commitResults, setCommitResults] = useState<OperationResult[] | null>(null);
   const [remoteBehind, setRemoteBehind] = useState<RemoteUpdateStatus | null>(null);
+  // 每次渲染同步「当前选中」的 id。落后检测是异步的，结果回来时必须与此刻的选中项比对，
+  // 不能与回调闭包里的值比对：发起查询那次渲染的闭包在切仓库后仍是旧 id，比对恒等、防护失效。
+  // 写在渲染期而不是 effect 里，是为了让新选中项在本次 commit 前就对防护可见。
+  const selectedRepoIdRef = useRef<number | undefined>(undefined);
+  selectedRepoIdRef.current = repo.selectedRepository?.id;
+
+  // 落后状态不能只写不清、也不能只清不写：更新后工作副本可能已追平（提示条该消失），
+  // 受限深度的更新也可能没真正追平（提示条该留下），只有重查结果能决定。
+  // 检测失败静默保留上一次结果，不打断用户正在做的事。
+  const refreshRemoteBehind = useCallback(async (repoId: number) => {
+    try {
+      const next = await checkRemoteUpdates(repoId);
+      if (selectedRepoIdRef.current !== repoId) return;
+      setRemoteBehind(next.hasUpdates ? next : null);
+    } catch {
+      /* 静默：检测失败不改变现状 */
+    }
+  }, []);
+
   const vcsLabels = useMemo(() => getVcsLabels(t), [t]);
   const handleCommitDialogClose = useCallback(() => {
     commit.setIsCommitDialogOpen(false);
@@ -188,9 +203,6 @@ function AppContent() {
   const [expandedProgressRepo, setExpandedProgressRepo] = useState<number | null>(null);
 
   const [latestSvnRevisions, setLatestSvnRevisions] = useState<Record<number, string>>({});
-  function handleLatestSvnRevision(repoId: number, revision: string) {
-    setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }));
-  }
 
   const handleOperationResult = useCallback((result: OperationResult) => {
     statusHook.setOperationResults([result]);
@@ -204,6 +216,42 @@ function AppContent() {
     showOperationFailure(results);
   }, [statusHook.setOperationResults, showOperationFailure]);
 
+  const handleRemoteUpdate = useCallback(async () => {
+    const r = repo.selectedRepository;
+    if (!r) return;
+    setRemoteBehind(null);
+    const repoId = r.id;
+    updateProgress.startUpdate(repoId, false);
+    let unlisten: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const u = await listen<string>("svn-update-line", (e) => {
+          updateProgress.addLine(repoId, e.payload);
+        });
+        unlisten = u;
+      } catch { /* ignore */ }
+    }
+    try {
+      const results = await updateRepository(repoId, settings.svnDepth);
+      updateProgress.finishUpdate(repoId);
+      statusHook.setOperationResults(results);
+      operationHistory.addEntry(results);
+      showOperationFailure(results);
+      await repo.refreshLocalRevision(repoId);
+      void statusHook.loadRepositoryStatus(true);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      updateProgress.finishUpdate(repoId);
+      setStatus(msg);
+    } finally {
+      unlisten?.();
+      // 更新前先收起提示条只是即时反馈，最终状态由重查决定：
+      // 受限深度的更新不一定追平，直接留空会给出「已追平」的假象。
+      await refreshRemoteBehind(repoId);
+    }
+  }, [repo.selectedRepository, settings.svnDepth, updateProgress, statusHook.setOperationResults, operationHistory.addEntry, showOperationFailure, statusHook.loadRepositoryStatus, setStatus, refreshRemoteBehind]);
+
   const ignore = useIgnoreRules({
     selectedRepository: repo.selectedRepository,
     loadRepositoryStatus: statusHook.loadRepositoryStatus,
@@ -213,22 +261,15 @@ function AppContent() {
     t,
   });
 
-  const cardOrder = useCardOrder();
+  const collapse = useCardCollapse();
+
+  useEffect(() => {
+    localStorage.removeItem("gvmt-card-order");
+  }, []);
 
   useEffect(() => {
     applyDocumentLanguage(settings.language);
   }, [settings.language]);
-
-  useEffect(() => {
-    if (!isTauriRuntime() || startupContextHandledRef.current) return;
-    startupContextHandledRef.current = true;
-    void handleStartupContext();
-  }, []);
-
-  useEffect(() => {
-    if (!isTauriRuntime() || startupContextHandledRef.current) return;
-    // Lazy-load context menu status only when settings are opened
-  }, []);
 
   useEffect(() => {
     fileTree.reset();
@@ -245,11 +286,9 @@ function AppContent() {
 
     const r = repo.selectedRepository;
     if (r && r.remoteUrl && r.pathExists) {
-      checkRemoteUpdates(r.id).then((status) => {
-        if (status.hasUpdates) setRemoteBehind(status);
-      }).catch(() => {});
+      void refreshRemoteBehind(r.id);
     }
-  }, [repo.selectedRepository?.id]);
+  }, [repo.selectedRepository?.id, refreshRemoteBehind]);
 
   async function handleCommitRepository(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -328,7 +367,9 @@ function AppContent() {
         setCommitProgressLines([]);
         setCommitCompleted(false);
       }, 2000);
+      await repo.refreshLocalRevision(repo.selectedRepository.id);
       await statusHook.loadRepositoryStatus(true);
+      void refreshRemoteBehind(repo.selectedRepository.id);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       commit.setCommitError(msg);
@@ -390,90 +431,6 @@ function AppContent() {
     commit.setIsCommitDialogOpen(true);
   }, [repo.selectedRepository, commit.setIsCommitDialogOpen]);
 
-  async function handleStartupContext() {
-    try {
-      const context = await consumeStartupContext();
-      if (!context) return;
-
-      repo.setPath(context.path);
-      setIsLoading(true);
-      const repository = await addRepository({ path: context.path });
-      await repo.refreshRepositories();
-      repo.setSelectedId(repository.id);
-
-      if (visibleSections.repositories) {
-        toggleSection("repositories");
-      }
-
-      if (context.action === "commit") {
-        const nextStatus = await getRepositoryStatus(repository.id);
-        statusHook.setRepositoryStatus(nextStatus);
-        commit.syncKeys(nextStatus.changes);
-        setActiveSidebarTab("changes");
-        setTimeout(() => commit.setIsCommitDialogOpen(true), 100);
-        setStatus(t("status.enteredCommitFromContextMenu"));
-      } else {
-        showToast(t("status.repoOpenedToast", { name: repository.name }), "info");
-        setStatus(t("status.openedFromContextMenu", { name: repository.name }));
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      showToast(msg, "error");
-      setStatus(msg);
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleRefreshWindowsContextMenu(showResult = true) {
-    setIsWindowsContextMenuLoading(true);
-    try {
-      const nextStatus = await getWindowsContextMenuStatus();
-      setWindowsContextMenuStatus(nextStatus);
-      if (showResult) {
-        setStatus(nextStatus.installed ? t("status.contextMenuInstalled") : t("status.contextMenuNotInstalled"));
-      }
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsWindowsContextMenuLoading(false);
-    }
-  }
-
-  async function handleInstallWindowsContextMenu() {
-    setIsWindowsContextMenuLoading(true);
-    try {
-      const nextStatus = await installWindowsContextMenu();
-      setWindowsContextMenuStatus(nextStatus);
-      setStatus(nextStatus.installed ? t("status.contextMenuInstalledToast") : t("status.contextMenuNotInstalled"));
-      showToast(t("status.contextMenuInstalledToast"), "success");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatus(message);
-      showToast(message, "error");
-    } finally {
-      setIsWindowsContextMenuLoading(false);
-    }
-  }
-
-  async function handleUninstallWindowsContextMenu() {
-    setIsWindowsContextMenuLoading(true);
-    try {
-      const nextStatus = await uninstallWindowsContextMenu();
-      setWindowsContextMenuStatus(nextStatus);
-      setStatus(t("status.contextMenuRemoved"));
-      showToast(t("status.contextMenuRemovedToast"), "success");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatus(message);
-      showToast(message, "error");
-    } finally {
-      setIsWindowsContextMenuLoading(false);
-    }
-  }
-
-  const [remoteUpdateStatus, setRemoteUpdateStatus] = useState<RemoteUpdateStatus | null>(null);
-
   const handleChangeRowContextMenu = useCallback((
     event: MouseEvent<HTMLButtonElement>,
     path: string,
@@ -481,8 +438,15 @@ function AppContent() {
     status?: ChangeStatus,
   ) => {
     event.preventDefault();
-    ignoreContextMenu.open({ path, vcsType, status }, event.clientX, event.clientY);
-  }, [ignoreContextMenu.open]);
+    // 文件浏览区右键时只有路径，没有状态；按路径回查变更列表，
+    // 让有变更的文件也能用「查看 Diff」，而不是永远显示禁用态。
+    const change = changedFiles.find((file) => file.path === path && file.vcsType === vcsType);
+    ignoreContextMenu.open(
+      { path, vcsType, status: status ?? change?.status },
+      event.clientX,
+      event.clientY,
+    );
+  }, [ignoreContextMenu.open, changedFiles]);
 
   function handleOpenDiffFromContextMenu(path: string, vcsType: VcsType, status?: ChangeStatus) {
     const file = changedFiles.find((f) => f.path === path && f.vcsType === vcsType);
@@ -579,7 +543,6 @@ function AppContent() {
         {changeNode?.change || changeNode?.derivedChange ? (
           <>
             <ChangeBadge status={(changeNode.change ?? changeNode.derivedChange)!.status} t={t} isDir={!changeNode.change && !!changeNode.derivedChange} />
-            <small>{getVcsLabels(t)[(changeNode.change ?? changeNode.derivedChange)!.vcsType]}</small>
           </>
         ) : (
           <span className="tree-dir-count">{node.children.length}</span>
@@ -606,10 +569,7 @@ function AppContent() {
       <div className="startup-loader">
         <div className="startup-loader-content">
           <div className="startup-loader-logo">
-            <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
-              <rect width="48" height="48" rx="12" fill="var(--accent)" />
-              <text x="24" y="32" textAnchor="middle" fill="white" fontSize="22" fontWeight="800" fontFamily="system-ui, sans-serif">G</text>
-            </svg>
+            <img src={appIcon} alt="" />
           </div>
           <div className="startup-loader-spinner" />
           <p className="startup-loader-status">{status}</p>
@@ -618,15 +578,66 @@ function AppContent() {
     );
   }
 
+  const isMission = settings.layoutStyle === "mission";
+  const missionChangeCount = statusHook.repositoryStatus?.summary.total ?? changedFiles.length;
+
+  function handleMissionRefresh() {
+    void statusHook.loadRepositoryStatus(true);
+  }
+
+  function handleMissionOpenCommit() {
+    commit.setIsCommitDialogOpen(true);
+  }
+
+  function handleMissionOpenReview() {
+    if (!visibleSections.review) toggleSection("review");
+    setActiveSidebarTab("review");
+  }
+
+  function handleMissionUpdate() {
+    void handleRemoteUpdate();
+  }
+
+  function handleRailToggle(section: keyof VisibleSections) {
+    const willOpen = !visibleSections[section];
+    toggleSection(section);
+    if (isMission && willOpen) {
+      if (section === "changes") setActiveSidebarTab("changes");
+      else if (section === "review") setActiveSidebarTab("review");
+    }
+  }
+
+  const updateProgressBar = Object.keys(updateProgress.progressMap).length > 0 ? (
+    <div className="workspace-progress-bar">
+      {Object.entries(updateProgress.progressMap).map(([repoIdStr, state]) => {
+        const repoId = Number(repoIdStr);
+        const repoName = repo.repositories.find((r) => r.id === repoId)?.name ?? `#${repoId}`;
+        return (
+          <button
+            key={repoId}
+            className={`workspace-progress-chip ${expandedProgressRepo === repoId ? "active" : ""}`}
+            type="button"
+            onClick={() => setExpandedProgressRepo(expandedProgressRepo === repoId ? null : repoId)}
+          >
+            <span className="workspace-progress-spinner" />
+            <span>{repoName}</span>
+            <span className="workspace-progress-count">{state.lines.length}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
-    <main className={appShellClassName}>
+    <main className={appShellClassName} data-layout={settings.layoutStyle}>
       <ActivityRail
         visibleSections={visibleSections}
-        toggleSection={toggleSection}
+        toggleSection={handleRailToggle}
         isLoading={isLoading}
         t={t}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenThemeSettings={() => setIsThemeOpen(true)}
+        hideFiles={isMission}
       />
 
       <div className="sidebar-panels">
@@ -648,6 +659,7 @@ function AppContent() {
               repo.setPath(droppedPath);
               showToast(t("status.pathRecognized", { path: droppedPath }), "info");
             }}
+            onCollapse={() => toggleSection("repositories")}
             onSetStatus={setStatus}
             isCloningActive={isCloning}
             t={t}
@@ -698,6 +710,9 @@ function AppContent() {
               }
             }}
             latestSvnRevisions={latestSvnRevisions}
+            changeCount={missionChangeCount}
+            remoteBehind={Boolean(remoteBehind?.hasUpdates)}
+            conflictCount={changedFiles.filter((change) => change.status === "conflicted").length}
           />
         ) : null}
       </div>
@@ -705,15 +720,14 @@ function AppContent() {
       <section className="workspace">
         <CommandBar
           selectedRepository={repo.selectedRepository}
-          currentChangeCount={currentChangeCount}
-          currentReviewState={currentReviewState}
           isLoading={isLoading}
           isIgnoreLoading={ignore.isIgnoreLoading}
           canOpenCommitDialog={commit.canOpenCommitDialog}
           isCommitLoading={commit.isCommitLoading}
+          changeCount={missionChangeCount}
+          remoteBehind={remoteBehind}
           t={t}
           latestSvnRevisions={latestSvnRevisions}
-          onRefreshSelected={repo.handleRefreshSelected}
           onLoadRepositoryStatus={statusHook.handleLoadRepositoryStatus}
           onUpdateRepository={async () => {
             const r = repo.selectedRepository;
@@ -735,6 +749,7 @@ function AppContent() {
               await statusHook.handleUpdateRepository(settings.svnDepth);
             } finally {
               updateProgress.finishUpdate(repoId);
+              await refreshRemoteBehind(repoId);
             }
           }}
           onForceUpdateRepository={async () => {
@@ -756,6 +771,7 @@ function AppContent() {
             try {
               const result = await forceUpdateRepository(repoId, settings.svnDepth);
               handleOperationResult(result);
+              if (result.success) await repo.refreshLocalRevision(repoId);
               await statusHook.loadRepositoryStatus(true);
             } catch (error) {
               // 异常没有 OperationResult，构造一条走统一的失败上报
@@ -771,59 +787,50 @@ function AppContent() {
               });
             } finally {
               updateProgress.finishUpdate(repoId);
+              await refreshRemoteBehind(repoId);
             }
           }}
           onOpenIgnoreDialog={ignore.handleOpenIgnoreDialog}
           onOpenCommitDialog={() => commit.setIsCommitDialogOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
           onSwitchBranch={() => setIsBranchSwitcherOpen(true)}
           onOperationResult={handleOperationResult}
           onStashChanged={() => statusHook.loadRepositoryStatus(true)}
         />
 
-        {remoteBehind ? (
-          <div className="remote-behind-bar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-            <span className="remote-behind-text">{remoteBehind.details ?? t("notification.remoteUpdateAvailable")}</span>
-            <button type="button" className="remote-behind-update-btn" onClick={async () => {
-              const r = repo.selectedRepository;
-              if (!r) return;
-              setRemoteBehind(null);
-              const repoId = r.id;
-              updateProgress.startUpdate(repoId, false);
-              let unlisten: (() => void) | null = null;
-              if (isTauriRuntime()) {
-                try {
-                  const { listen } = await import("@tauri-apps/api/event");
-                  const u = await listen<string>("svn-update-line", (e) => {
-                    updateProgress.addLine(repoId, e.payload);
-                  });
-                  unlisten = u;
-                } catch { /* ignore */ }
-              }
-              try {
-                const results = await updateRepository(repoId);
-                updateProgress.finishUpdate(repoId);
-                statusHook.setOperationResults(results);
-                operationHistory.addEntry(results);
-                showOperationFailure(results);
-                statusHook.loadRepositoryStatus(true);
-              } catch (error) {
-                const msg = error instanceof Error ? error.message : String(error);
-                updateProgress.finishUpdate(repoId);
-                setStatus(msg);
-              } finally {
-                unlisten?.();
-              }
-            }}>{t("notification.update")}</button>
-            <button type="button" className="remote-behind-dismiss-btn" onClick={() => setRemoteBehind(null)} title={t("commit.cancel")}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-        ) : null}
-
         <div className="workbench">
-          <section className="main-thread">
+          <section className={`main-thread${isMission ? " mission-thread" : ""}`}>
+            {isMission ? (
+              <>
+                <div className="mission-thread-scroll">
+                  {updateProgressBar}
+                  {remoteBehind?.hasUpdates ? (
+                    <MissionUpdateBanner
+                      details={remoteBehind.details}
+                      t={t}
+                      onUpdate={handleMissionUpdate}
+                    />
+                  ) : null}
+                  <MissionTaskCard
+                    repository={repo.selectedRepository}
+                    status={statusHook.repositoryStatus}
+                    remoteBehind={remoteBehind}
+                    isLoading={isLoading}
+                    t={t}
+                    onOpenCommit={handleMissionOpenCommit}
+                    onOpenReview={handleMissionOpenReview}
+                    onUpdate={handleMissionUpdate}
+                    onRefresh={handleMissionRefresh}
+                  />
+                  <MissionActivityTimeline
+                    operationResults={statusHook.operationResults}
+                    persistedLogs={operationHistory.persistedLogs}
+                    t={t}
+                    onOpen={() => setIsActivityDialogOpen(true)}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
             {Object.keys(updateProgress.progressMap).length > 0 ? (
               <div className="workspace-progress-bar">
                 {Object.entries(updateProgress.progressMap).map(([repoIdStr, state]) => {
@@ -844,10 +851,7 @@ function AppContent() {
                 })}
               </div>
             ) : null}
-            {cardOrder.order.map((cardId, index) => {
-              const isDragging = cardOrder.dragId === cardId;
-              const isDropTarget = cardOrder.dropIndex === index;
-
+            {CARD_IDS.map((cardId) => {
               const content = (() => {
                 switch (cardId) {
                   case "repo-summary":
@@ -857,7 +861,12 @@ function AppContent() {
                         currentReviewState={currentReviewState}
                         currentChangeCount={currentChangeCount}
                         t={t}
-                        onLatestSvnRevision={handleLatestSvnRevision}
+                        latestSvnRevision={repo.selectedRepository ? latestSvnRevisions[repo.selectedRepository.id] ?? null : null}
+                        onResolveRevision={(repoId, revision) =>
+                          setLatestSvnRevisions((prev) => ({ ...prev, [repoId]: revision }))
+                        }
+                        remoteBehind={remoteBehind}
+                        onRemoteUpdate={handleRemoteUpdate}
                       />
                     );
                   case "file-browser":
@@ -930,25 +939,25 @@ function AppContent() {
               if (!content) return null;
 
               return (
-                <DraggableCard
+                <CollapsibleCard
                   key={cardId}
                   cardId={cardId}
-                  index={index}
-                  isDragging={isDragging}
-                  isDropTarget={isDropTarget}
-                  registerCardRef={cardOrder.registerCardRef}
-                  onMouseDown={cardOrder.handleMouseDown}
-                  t={t}
+                  title={cardTitle(cardId, t)}
+                  collapsed={collapse.collapsed[cardId] ?? false}
+                  onToggle={collapse.toggle}
                 >
                   {content}
-                </DraggableCard>
+                </CollapsibleCard>
               );
             })}
+              </>
+            )}
           </section>
 
           <TabPanel
             activeTab={activeSidebarTab}
             onActiveTabChange={setActiveSidebarTab}
+            defaultWidth={isMission ? 380 : 320}
             tabs={[
               {
                 key: "changes",
@@ -970,6 +979,7 @@ function AppContent() {
                       onContextMenu={handleChangeRowContextMenu}
                       repositoryStatus={statusHook.repositoryStatus}
                       defaultViewMode={settings.defaultViewMode}
+                      onViewModeChange={(mode) => updateSettings({ defaultViewMode: mode })}
                       onStageAll={repo.selectedRepository?.vcsType !== "svn" ? onStageAllCb : undefined}
                       onUnstageAll={repo.selectedRepository?.vcsType !== "svn" ? onUnstageAllCb : undefined}
                       onCommitStaged={onCommitStagedCb}
@@ -1131,20 +1141,29 @@ function AppContent() {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         t={t}
-        windowsContextMenuStatus={windowsContextMenuStatus}
-        isWindowsContextMenuLoading={isWindowsContextMenuLoading}
-        onInstallWindowsContextMenu={handleInstallWindowsContextMenu}
-        onUninstallWindowsContextMenu={handleUninstallWindowsContextMenu}
-        onRefreshWindowsContextMenu={() => void handleRefreshWindowsContextMenu(true)}
         onUpdateSettings={updateSettings}
       />
 
       <ThemeDialog
         open={isThemeOpen}
         onClose={() => setIsThemeOpen(false)}
+        layoutStyle={settings.layoutStyle}
+        onLayoutStyleChange={(layoutStyle) => updateSettings({ layoutStyle })}
         t={t}
-        settings={settings}
-        onUpdateSettings={updateSettings}
+      />
+
+      <ActivityDetailDialog
+        open={isActivityDialogOpen}
+        onClose={() => setIsActivityDialogOpen(false)}
+        repository={repo.selectedRepository}
+        svnChanges={changedFiles.filter((change) => change.vcsType === "svn")}
+        operationResults={statusHook.operationResults}
+        persistedLogs={operationHistory.persistedLogs}
+        t={t}
+        onOpenChangeDiff={(change) => {
+          setIsActivityDialogOpen(false);
+          void changeTree.handleOpenChangeDiff(change.path, change);
+        }}
       />
 
       <OperationDetailModal
@@ -1163,7 +1182,6 @@ function AppContent() {
         progress={clonePct}
         stats={cloneStats}
         t={t}
-        preventBackdropClose={true}
       />
 
       {isCloning && cloneDismissed ? (
@@ -1211,15 +1229,17 @@ function AppContent() {
         </button>
       ) : null}
 
-      <UpdateNotificationPanel
-        repositories={repo.repositories}
-        settings={settings}
-        onUpdateCompleted={() => statusHook.loadRepositoryStatus(true)}
-        onOperationResult={handleOperationResult}
-        t={t}
-      />
     </main>
   );
+}
+
+function cardTitle(id: CardId, t: Translator): string {
+  switch (id) {
+    case "repo-summary": return t("review.repoInfo");
+    case "file-browser": return t("browser.title");
+    case "status": return t("status.workspaceStatus");
+    case "operation": return t("operation.recent");
+  }
 }
 
 function App() {

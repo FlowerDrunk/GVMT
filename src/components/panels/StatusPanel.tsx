@@ -78,10 +78,6 @@ export function StatusPanel({
   return (
     <section className="panel status-panel">
       <div className="panel-title-row">
-        <div>
-          <p className="eyebrow">Workspace status</p>
-          <h3>{t("status.workspaceStatus")}</h3>
-        </div>
         {repositoryStatus ? (
           (() => {
             const s = repositoryStatus.summary;
