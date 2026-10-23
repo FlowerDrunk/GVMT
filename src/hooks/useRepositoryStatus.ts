@@ -19,6 +19,7 @@ interface UseRepositoryStatusOptions {
   setIsLoading: (value: boolean) => void;
   t: Translator;
   onOperationFailure?: (results: OperationResult[]) => void;
+  onRepositoryUpdated?: (repositoryId: number) => Promise<void>;
 }
 
 export function useRepositoryStatus({
@@ -29,16 +30,24 @@ export function useRepositoryStatus({
   setIsLoading,
   t,
   onOperationFailure,
+  onRepositoryUpdated,
 }: UseRepositoryStatusOptions) {
-  const abortRef = useRef(false);
-  const inFlightRef = useRef(false);
+  const activeRepositoryIdRef = useRef<number | undefined>(undefined);
+  const requestIdRef = useRef(0);
+  const inFlightRef = useRef<{ repositoryId: number; requestId: number } | null>(null);
   const syncKeysRef = useRef<(changes: ChangeItem[]) => void>(() => {});
   const [repositoryStatus, setRepositoryStatus] = useState<RepositoryStatus | null>(null);
   const [operationResults, setOperationResults] = useState<OperationResult[]>([]);
+  const selectedId = selectedRepository?.id;
+  if (activeRepositoryIdRef.current !== selectedId) {
+    activeRepositoryIdRef.current = selectedId;
+    requestIdRef.current += 1;
+    inFlightRef.current = null;
+  }
 
   const loadRepositoryStatus = useCallback(
     async (silent = false) => {
-      if (!selectedRepository) {
+      if (selectedId === undefined) {
         if (!silent) setStatus(t("status.selectRepoFirst"));
         return;
       }
@@ -46,13 +55,16 @@ export function useRepositoryStatus({
       // 单飞：只约束静默轮询。上一次还没回来就不要再发 ——
       // 大工作副本上一次全量 status 可能超过刷新间隔，放任叠加会让
       // 请求互相超车、后到的旧响应覆盖新响应。
-      if (silent && inFlightRef.current) return;
-      if (silent) inFlightRef.current = true;
+      const repositoryId = selectedId;
+      if (silent && inFlightRef.current?.repositoryId === repositoryId) return;
+      const requestId = ++requestIdRef.current;
+      inFlightRef.current = { repositoryId, requestId };
+      const isCurrent = () => activeRepositoryIdRef.current === repositoryId && requestIdRef.current === requestId;
 
       if (!silent) setIsLoading(true);
       try {
-        const nextStatus = await getRepositoryStatus(selectedRepository.id);
-        if (abortRef.current) return;
+        const nextStatus = await getRepositoryStatus(repositoryId);
+        if (!isCurrent() || nextStatus.repositoryId !== repositoryId) return;
         // 后端在已有 svn 操作持锁时会跳过本轮检测并回 busy，
         // 此时保留上一次结果，避免变更列表被空数据抹掉。
         if (nextStatus.busy) return;
@@ -60,21 +72,21 @@ export function useRepositoryStatus({
         syncKeysRef.current(nextStatus.changes);
         if (!silent) setStatus(nextStatus.clean ? t("status.clean") : t("status.changesDetected", { count: nextStatus.summary.total }));
       } catch (error) {
-        if (abortRef.current) return;
+        if (!isCurrent()) return;
         // 失败时保留上一次结果。状态检测失败（工作副本被占用、svn.exe 缺失、
         // 网络中断）不等于变更消失；旧实现直接置 null，会让变更列表凭空清空，
         // 而静默轮询下连原因都不显示。
         if (!silent) setStatus(error instanceof Error ? error.message : String(error));
       } finally {
-        if (silent) inFlightRef.current = false;
-        if (!silent) setIsLoading(false);
+        if (inFlightRef.current?.requestId === requestId) inFlightRef.current = null;
+        if (!silent && isCurrent()) setIsLoading(false);
       }
     },
-    [selectedRepository, setStatus, setIsLoading],
+    [selectedId, setStatus, setIsLoading, t],
   );
 
   async function handleLoadRepositoryStatus() {
-    if (!selectedRepository) {
+    if (selectedId === undefined) {
       setStatus(t("status.selectRepoFirst"));
       return;
     }
@@ -104,6 +116,7 @@ export function useRepositoryStatus({
       const failed = results.filter((result) => !result.success);
       setStatus(failed.length === 0 ? t("status.updateComplete") : t("status.updateStepsFailed", { count: failed.length }));
       if (failed.length > 0) onOperationFailure?.(failed);
+      if (results.some((result) => result.success)) await onRepositoryUpdated?.(selectedRepository.id);
       await handleLoadRepositoryStatus();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -130,17 +143,12 @@ export function useRepositoryStatus({
       return;
     }
 
-    abortRef.current = false;
-    let isCancelled = false;
-
-    void loadRepositoryStatus(true).then(() => {
-      if (isCancelled) return;
-    });
+    void loadRepositoryStatus(true);
 
     if (!autoRefresh) {
       return () => {
-        isCancelled = true;
-        abortRef.current = true;
+        requestIdRef.current += 1;
+        inFlightRef.current = null;
       };
     }
 
@@ -152,11 +160,11 @@ export function useRepositoryStatus({
     }, refreshIntervalMs);
 
     return () => {
-      isCancelled = true;
-      abortRef.current = true;
+      requestIdRef.current += 1;
+      inFlightRef.current = null;
       window.clearInterval(refreshTimer);
     };
-  }, [selectedRepository?.id, loadRepositoryStatus, autoRefresh, refreshIntervalMs]);
+  }, [selectedId, loadRepositoryStatus, autoRefresh, refreshIntervalMs]);
 
   function reset() {
     setRepositoryStatus(null);
@@ -164,7 +172,7 @@ export function useRepositoryStatus({
   }
 
   return {
-    repositoryStatus,
+    repositoryStatus: repositoryStatus?.repositoryId === selectedId ? repositoryStatus : null,
     setRepositoryStatus,
     operationResults,
     setOperationResults,

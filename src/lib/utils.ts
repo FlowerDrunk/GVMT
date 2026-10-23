@@ -189,11 +189,12 @@ export function replaceFileTreeChildren(
 }
 
 export function diffLineClassName(line: string) {
+  if (line.startsWith("@@")) return "hunk";
   if (line.startsWith("+++") || line.startsWith("---")) return "meta";
   if (line.startsWith("+")) return "added";
   if (line.startsWith("-")) return "deleted";
-  if (line.startsWith("@@")) return "hunk";
-  return "context";
+  if (line.startsWith(" ")) return "context";
+  return "meta";
 }
 
 export function toFileTreeNodes(entries: RepositoryFileEntry[]): TreeViewNode[] {

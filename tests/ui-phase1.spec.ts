@@ -4,6 +4,12 @@ import { createTranslator, isAppLanguage } from "../src/lib/i18n";
 // 与 tests/app.spec.ts 相同的 mock Tauri bridge：让前端脱离 Rust 后端独立渲染
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    const storedSettings = localStorage.getItem("gvmt-settings");
+    const settings = storedSettings ? JSON.parse(storedSettings) : {};
+    if (!settings.layoutStyle) settings.layoutStyle = "flat";
+    localStorage.setItem("gvmt-settings", JSON.stringify(settings));
+    localStorage.setItem("gvmt-layout-version", "2");
+
     const repositories = [
       {
         id: 1,
@@ -13,7 +19,7 @@ test.beforeEach(async ({ page }) => {
         tags: "",
         pathExists: true,
         vcsType: "svn",
-        remoteUrl: "http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir",
+        remoteUrl: "http://svn.example.local/repo/%E9%80%89%E5%9E%8B%E7%AE%A1%E7%90%86/HaierSelectionAppDir/trunk/apps/desktop/releases/very-long-folder-name",
         branchOrRevision: "101",
         createdAt: "2026-04-30 10:00:00",
         updatedAt: "2026-04-30 10:00:00",
@@ -88,29 +94,6 @@ test.beforeEach(async ({ page }) => {
           switch (command) {
             case "list_repositories":
               return repositories;
-            case "consume_startup_context":
-              return null;
-            case "get_windows_context_menu_status":
-              return {
-                supported: true,
-                installed: false,
-                executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe",
-                warning: null,
-              };
-            case "install_windows_context_menu":
-              return {
-                supported: true,
-                installed: true,
-                executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe",
-                warning: null,
-              };
-            case "uninstall_windows_context_menu":
-              return {
-                supported: true,
-                installed: false,
-                executablePath: "C:\\Users\\31047\\Desktop\\GVMT\\src-tauri\\target\\debug\\gvmt.exe",
-                warning: null,
-              };
             case "get_repository_status":
               return {
                 repositoryId: args.id,
@@ -298,7 +281,7 @@ test("选中仓库后主区在各窗口宽度下都不出现横向滚动条", as
 // 后者会在行内挤出一条 4px 高的横向滚动条，看上去像多了一行。
 test("远端地址过长时以省略号截断，不再内嵌横向滚动条", async ({ page }) => {
   await page.goto("/");
-  // Selection backup 是 mock 里远端地址最长的仓库（解码后约 400px，放不进 366px 的 dd）
+  // Selection backup 是 mock 里远端地址最长的仓库，确保它确实放不进右侧 dd
   await page.getByRole("button", { name: /Selection backup/ }).click();
 
   const urlText = page.locator(".main-thread .remote-url-text");
@@ -370,14 +353,14 @@ async function readIconOnlyButtons(page: Page) {
 async function commandBarLabels(page: Page) {
   const lang = await page.evaluate(() => document.documentElement.lang);
   const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
-  return [t("command.refreshStatus"), t("command.log"), t("command.ignore"), t("command.openFolder"), t("activity.settings")];
+  return [t("command.refreshStatus"), t("command.log"), t("command.ignore"), t("command.openFolder"), t("command.openTerminal")];
 }
 
 // 断言读的是 aria-label 属性本身，而不是「算出来的可访问名」——
 // title 同样是合法的可访问名来源，用 toHaveAccessibleName 会被 title 兜底、永远通过。
 async function expectIconButtonsLabelled(page: Page, expected: string[], where: string) {
   const buttons = await readIconOnlyButtons(page);
-  expect(buttons, `${where}：纯图标按钮数量与预期（刷新/历史/忽略/打开文件夹/设置）不符，用例会空转或漏测`).toHaveLength(5);
+  expect(buttons, `${where}：纯图标按钮数量与预期（刷新/历史/忽略/打开文件夹/终端）不符，用例会空转或漏测`).toHaveLength(5);
   for (const button of buttons) {
     expect(button.label, `${where}：纯图标按钮缺少 aria-label：${button.html}`).toBeTruthy();
     expect(button.label, `${where}：aria-label 与 title 不同源：${button.html}`).toBe(button.title);
@@ -898,8 +881,8 @@ async function behindCopy(page: Page) {
   const t = createTranslator(isAppLanguage(lang) ? lang : "zh-CN");
   return {
     updateNow: t("notification.updateNow"),
-    // 共用键（更新通知浮层也用）：只用来确认两者文案确实不同，按钮断言才有分辨力
-    update: t("notification.update"),
+    // 命令栏的通用「更新」键：只用来确认两者文案确实不同，按钮断言才有分辨力
+    update: t("command.update"),
     notDetected: t("review.notDetected"),
     details: "服务器端有新的提交",
     behind: (count: number) => t("notification.behind", { count }),
@@ -937,7 +920,7 @@ async function waitForCheckAfterUpdate(page: Page, repoId: number) {
     .toBe(true);
 }
 
-const toolbarUpdateButton = (page: Page) => page.locator(".command-actions .cmd-btn-accent");
+const toolbarUpdateButton = (page: Page) => page.locator(".command-primary-block .cmd-btn-accent");
 // 侧栏按名字排序（GVMT 在前），别拿 .repo-item 的下标当仓库 id 用
 const selectRepo = async (page: Page, name: string) => {
   await page.locator(".repo-item").filter({ hasText: name }).click();

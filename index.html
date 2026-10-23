@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GVMT</title>
+    <title>汇栈</title>
     <style>
       /* Inline critical styles — shown before JS bundle loads */
       html, body {
@@ -12,8 +12,8 @@
         overflow: hidden;
       }
       body {
-        background: #f6f7f9;
-        font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        background: #faf7f2;
+        font-family: var(--font-ui, "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif);
       }
       @media (prefers-color-scheme: dark) {
         body { background: #121212; }
@@ -33,12 +33,7 @@
         width: 48px;
         height: 48px;
         border-radius: 12px;
-        background: #2563eb;
-        display: grid;
-        place-items: center;
-        color: #fff;
-        font-size: 22px;
-        font-weight: 800;
+        object-fit: contain;
       }
       .splash-spinner {
         width: 32px;
@@ -50,7 +45,7 @@
       }
       @keyframes spin { to { transform: rotate(360deg); } }
       .splash-title {
-        color: #6c757d;
+        color: #6f675e;
         font-size: 13px;
         margin: 0;
       }
@@ -76,7 +71,7 @@
     <div id="root">
       <div class="splash">
         <div class="splash-inner">
-          <div class="splash-logo">G</div>
+          <img class="splash-logo" src="./src-tauri/icons/128x128.png" alt="" />
           <div class="splash-spinner"></div>
           <p class="splash-title">正在启动...</p>
         </div>

@@ -1,29 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CommitDetail, GitCommitLog, GitStashEntry, OperationResult, Repository } from "../../lib/api";
-import { gitFetch, gitLog, gitShowDetail, gitStashDrop, gitStashList, gitStashPop, gitStashPush, openInExplorer, svnCleanup, svnLog, svnShowDetail } from "../../lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CommitDetail, GitCommitLog, GitStashEntry, OperationResult, RemoteUpdateStatus, Repository } from "../../lib/api";
+import { gitFetch, gitLog, gitShowDetail, gitStashDrop, gitStashList, gitStashPop, gitStashPush, openInExplorer, openInTerminal, svnCleanup, svnLog, svnShowDetail } from "../../lib/api";
 import { getVcsLabels } from "../../lib/constants";
 import type { Translator } from "../../lib/i18n";
 import { Modal, ModalHeading } from "../shared/Modal";
-import { DiffCodeBlock } from "../shared/CodeBlock";
-import { ChangeBadge } from "../shared/ChangeBadge";
+import { CommitDiffSection } from "../shared/CommitDiffSection";
+import { ForceUpdateConfirmDialog } from "../dialogs/ForceUpdateConfirmDialog";
 
 interface CommandBarProps {
   selectedRepository: Repository | undefined;
-  currentChangeCount: number;
-  currentReviewState: string;
   isLoading: boolean;
   isIgnoreLoading: boolean;
   canOpenCommitDialog: boolean;
   isCommitLoading: boolean;
+  changeCount?: number;
+  remoteBehind?: RemoteUpdateStatus | null;
   t: Translator;
   latestSvnRevisions?: Record<number, string>;
-  onRefreshSelected: () => void;
   onLoadRepositoryStatus: () => void;
   onUpdateRepository: () => void;
   onForceUpdateRepository: () => void;
   onOpenIgnoreDialog: () => void;
   onOpenCommitDialog: () => void;
-  onOpenSettings: () => void;
   onSwitchBranch: () => void;
   onOperationResult: (result: OperationResult) => void;
   onStashChanged: () => void;
@@ -39,27 +37,25 @@ function StashIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fi
 function LogIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>; }
 function UpdateIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.3-9.8"/></svg>; }
 function CleanIcon() { return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>; }
-function SettingsIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>; }
 function FolderIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>; }
+function TerminalIcon() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 9 10 12 7 15"/><line x1="13" y1="15" x2="17" y2="15"/></svg>; }
 function ChevronDown() { return <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>; }
 
 export function CommandBar({
   selectedRepository,
-  currentChangeCount,
-  currentReviewState,
   isLoading,
   isIgnoreLoading,
   canOpenCommitDialog,
   isCommitLoading,
+  changeCount = 0,
+  remoteBehind = null,
   t,
   latestSvnRevisions = {},
-  onRefreshSelected,
   onLoadRepositoryStatus,
   onUpdateRepository,
   onForceUpdateRepository,
   onOpenIgnoreDialog,
   onOpenCommitDialog,
-  onOpenSettings,
   onSwitchBranch,
   onOperationResult,
   onStashChanged,
@@ -76,7 +72,8 @@ export function CommandBar({
   const isSvnRepo = selectedRepository?.vcsType === "svn" || selectedRepository?.vcsType === "mixed";
   const repoUsable = selectedRepository ? selectedRepository.pathExists : false;
   const [isCleaningUp, setIsCleaningUp] = useState(false);
-  const [forceUpdateConfirm, setForceUpdateConfirm] = useState(false);
+  const [isOpeningTerminal, setIsOpeningTerminal] = useState(false);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
   // ── Log detail & context menu state ──
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
@@ -229,6 +226,19 @@ export function CommandBar({
     try { await openInExplorer(selectedRepository.path); } catch { /* ignore */ }
   }
 
+  async function handleOpenTerminal() {
+    if (!selectedRepository?.path || !repoUsable || isOpeningTerminal) return;
+    setIsOpeningTerminal(true);
+    try {
+      await openInTerminal(selectedRepository.path);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      onOperationResult({ operation: "open-terminal", vcsType: selectedRepository.vcsType, success: false, summary: t("command.openTerminalFailed"), output: message, warning: message, missingSvnCli: false });
+    } finally {
+      setIsOpeningTerminal(false);
+    }
+  }
+
   async function handleOpenSvnLog() {
     if (!selectedRepository) return;
     setIsLogOpen(true); setIsLogLoading(true);
@@ -261,31 +271,72 @@ export function CommandBar({
 
   return (
     <header className="command-bar">
-      <div className="command-info">
-        <span className={`repo-dot ${selectedRepository ? (selectedRepository.vcsType === "unknown" ? "warning" : "ready") : "warning"}`} />
-        <strong className="command-repo-name">{selectedRepository?.name ?? t("command.selectRepository")}</strong>
-        {selectedRepository ? (
-          <>
-            <span className={`cmd-vcs-tag ${selectedRepository.vcsType}`}>{getVcsLabels(t)[selectedRepository.vcsType]}</span>
-            {(() => {
-              const rev = latestSvnRevisions[selectedRepository.id] ?? selectedRepository.branchOrRevision;
-              return rev ? (
-                <button className="cmd-rev-btn" type="button" onClick={onSwitchBranch}>{rev}</button>
-              ) : null;
-            })()}
-          </>
-        ) : null}
+      <div className="cmd-float-block command-info-block">
+        <div className="command-info">
+          <div className="command-info-row">
+            <span className={`repo-dot ${selectedRepository ? (selectedRepository.vcsType === "unknown" ? "warning" : "ready") : "warning"}`} />
+            <strong className="command-repo-name">{selectedRepository?.name ?? t("command.selectRepository")}</strong>
+            {selectedRepository ? (
+              <>
+                <span className="command-info-divider" aria-hidden="true" />
+                <span className={`cmd-vcs-tag ${selectedRepository.vcsType}`}>{getVcsLabels(t)[selectedRepository.vcsType]}</span>
+                {(() => {
+                  const rev = latestSvnRevisions[selectedRepository.id] ?? selectedRepository.branchOrRevision;
+                  return rev ? (
+                    <button className="cmd-rev-btn" type="button" onClick={onSwitchBranch}>{rev}</button>
+                  ) : null;
+                })()}
+                <span className={`command-info-change ${changeCount > 0 ? "dirty" : "clean"}`}>
+                  {changeCount > 0 ? t("mission.changesCount", { count: changeCount }) : t("mission.clean")}
+                </span>
+                {remoteBehind?.hasUpdates ? (
+                  <span className="cmd-sync-chip warn">
+                    <span className="cmd-sync-dot" />
+                    {t("mission.statusUpdatable")}
+                  </span>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        </div>
       </div>
 
-      <div className="command-actions">
+      <div className="cmd-float-block command-primary-block command-button-block">
+        <div className="cmd-group">
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isLoading} onClick={onLoadRepositoryStatus} aria-label={t("command.refreshStatus")} title={t("command.refreshStatus")}>
+            <RefreshIcon />
+          </button>
+          {isGitRepo ? (
+            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenGitLog} aria-label={t("command.log")} title={t("command.log")}>
+              <LogIcon />
+            </button>
+          ) : isSvnRepo ? (
+            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenSvnLog} aria-label={t("command.log")} title={t("command.log")}>
+              <LogIcon />
+            </button>
+          ) : null}
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isIgnoreLoading} onClick={onOpenIgnoreDialog} aria-label={t("command.ignore")} title={t("command.ignore")}>
+            <IgnoreIcon />
+          </button>
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository?.path || !repoUsable} onClick={handleOpenExplorer} aria-label={t("command.openFolder")} title={t("command.openFolder")}>
+            <FolderIcon />
+          </button>
+          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository?.path || !repoUsable || isOpeningTerminal} onClick={handleOpenTerminal} aria-label={t("command.openTerminal")} title={t("command.openTerminal")}>
+            <TerminalIcon />
+          </button>
+        </div>
+
+        <div className="cmd-text-actions">
+          <span className="cmd-divider" />
+
         {isGitRepo ? (
           <div className="cmd-group">
             <button className="cmd-btn" type="button" disabled={!selectedRepository || !repoUsable || isFetching} onClick={handleGitFetch} title={t("command.fetch")}>
-              <FetchIcon /><span>{t("command.fetch")}</span>
+              <span>{t("command.fetch")}</span>
             </button>
             <div className="cmd-stash-wrap" ref={stashMenuRef}>
               <button className="cmd-btn" type="button" disabled={!selectedRepository || !repoUsable} onClick={() => setIsStashMenuOpen(!isStashMenuOpen)} title={t("command.stash")}>
-                <StashIcon /><span>{t("command.stash")}</span><ChevronDown />
+                <span>{t("command.stash")}</span><ChevronDown />
               </button>
               {isStashMenuOpen ? (
                 <div className="stash-menu-dropdown">
@@ -308,62 +359,27 @@ export function CommandBar({
           </div>
         ) : null}
 
-        <div className="cmd-group">
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isLoading} onClick={onLoadRepositoryStatus} aria-label={t("command.refreshStatus")} title={t("command.refreshStatus")}>
-            <RefreshIcon />
-          </button>
-          {isGitRepo ? (
-            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenGitLog} aria-label={t("command.log")} title={t("command.log")}>
-              <LogIcon />
-            </button>
-          ) : isSvnRepo ? (
-            <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable} onClick={handleOpenSvnLog} aria-label={t("command.log")} title={t("command.log")}>
-              <LogIcon />
-            </button>
-          ) : null}
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository || !repoUsable || isIgnoreLoading} onClick={onOpenIgnoreDialog} aria-label={t("command.ignore")} title={t("command.ignore")}>
-            <IgnoreIcon />
-          </button>
-          <button className="cmd-btn cmd-icon-only" type="button" disabled={!selectedRepository?.path || !repoUsable} onClick={handleOpenExplorer} aria-label={t("command.openFolder")} title={t("command.openFolder")}>
-            <FolderIcon />
-          </button>
-        </div>
-
-        <span className="cmd-divider" />
-
         {isSvnRepo ? (
           <div className="cmd-group">
             <button className="cmd-btn cmd-btn-warn" type="button" disabled={!selectedRepository || !repoUsable || isCleaningUp} onClick={handleSvnCleanup} title={t("command.cleanup")}>
-              <CleanIcon /><span>{t("command.cleanup")}</span>
+              <span>{t("command.cleanup")}</span>
             </button>
-            {forceUpdateConfirm ? (
-              <div className="cmd-confirm-inline">
-                <span>确认强制更新？</span>
-                <button className="cmd-btn cmd-btn-danger" type="button" disabled={!selectedRepository || !repoUsable || isLoading}
-                  onClick={() => { onForceUpdateRepository(); setForceUpdateConfirm(false); }}>确认</button>
-                <button className="cmd-btn" type="button" onClick={() => setForceUpdateConfirm(false)}>取消</button>
-              </div>
-            ) : (
-              <button className="cmd-btn cmd-btn-danger" type="button" disabled={!selectedRepository || !repoUsable || isLoading}
-                onClick={() => setForceUpdateConfirm(true)} title={t("contextMenu.forceUpdate")}>
-                <UpdateIcon /><span>{t("contextMenu.forceUpdate")}</span>
-              </button>
-            )}
+            <button className="cmd-btn cmd-btn-danger" type="button" disabled={!selectedRepository || !repoUsable || isLoading}
+              onClick={() => setIsResetConfirmOpen(true)} title={t("contextMenu.forceUpdate")}>
+              <span>{t("contextMenu.forceUpdate")}</span>
+            </button>
           </div>
         ) : null}
 
         <div className="cmd-group">
           <button className="cmd-btn cmd-btn-accent" type="button" disabled={!selectedRepository || !repoUsable || isLoading} onClick={onUpdateRepository} title={t("command.update")}>
-            <UpdateIcon /><span>{t("command.update")}</span>
+            <span>{t("command.update")}</span>
           </button>
           <button className="cmd-btn cmd-btn-primary" type="button" disabled={!canOpenCommitDialog || !repoUsable || isCommitLoading} onClick={onOpenCommitDialog} title={t("command.commit")}>
-            <CommitIcon /><span>{t("command.commit")}</span>
+            <span>{t("command.commit")}</span>
           </button>
         </div>
-
-        <button className="cmd-btn cmd-icon-only" type="button" onClick={onOpenSettings} aria-label={t("activity.settings")} title={t("activity.settings")}>
-          <SettingsIcon />
-        </button>
+        </div>
       </div>
 
       {/* ── Log 弹窗 ── */}
@@ -395,23 +411,7 @@ export function CommandBar({
                       {isLoading ? (
                         <p className="git-log-detail-loading">Loading…</p>
                       ) : detail ? (
-                        <>
-                          {detail.diff ? (
-                            <LogDiffSection diff={detail.diff} t={t} />
-                          ) : detail.files.length > 0 ? (
-                            <div className="git-log-files">
-                              <span className="git-log-files-label">{t("general.changedFiles", { count: detail.files.length })}</span>
-                              <div className="git-log-files-list">
-                                {detail.files.map((f, fi) => (
-                                  <span key={fi} className={`change-badge ${f.changeType}`}>{f.path}</span>
-                                ))}
-                              </div>
-                            </div>
-                          ) : null}
-                          {!detail.files.length && !detail.diff ? (
-                            <p className="git-log-detail-empty">No details available</p>
-                          ) : null}
-                        </>
+                        <CommitDiffSection diff={detail.diff} files={detail.files} t={t} />
                       ) : (
                         <p className="git-log-detail-empty">Failed to load details</p>
                       )}
@@ -434,140 +434,20 @@ export function CommandBar({
           </div>
         ) : null}
       </Modal>
+
+      <ForceUpdateConfirmDialog
+        open={isResetConfirmOpen}
+        repositoryName={selectedRepository?.name}
+        repositoryPath={selectedRepository?.path}
+        onClose={() => setIsResetConfirmOpen(false)}
+        onConfirm={() => {
+          setIsResetConfirmOpen(false);
+          onForceUpdateRepository();
+        }}
+        t={t}
+      />
     </header>
   );
-}
-
-function LogDiffSection({ diff, t }: { diff: string; t: Translator }) {
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [diffDialogFile, setDiffDialogFile] = useState<{ path: string; diff: string; changeType: string } | null>(null);
-  const perFileDiffs = useMemo(() => parsePerFileDiffs(diff), [diff]);
-  const groups = useMemo(() => {
-    const map = new Map<string, { prefix: string; files: { path: string; name: string; changeType: string }[] }>();
-    for (const f of perFileDiffs) {
-      const clean = f.path.replace(/\\/g, "/");
-      const lastSlash = clean.lastIndexOf("/");
-      const dir = lastSlash > 0 ? clean.substring(0, lastSlash) : "";
-      const name = lastSlash > 0 ? clean.substring(lastSlash + 1) : clean;
-      const prefix = dir ? `${dir}/` : "";
-      if (!map.has(prefix)) map.set(prefix, { prefix, files: [] });
-      map.get(prefix)!.files.push({ path: f.path, name, changeType: f.changeType });
-    }
-    return [...map.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
-  }, [perFileDiffs]);
-
-  const hasValidPaths = perFileDiffs.some((f: { path: string }) => f.path);
-  if (perFileDiffs.length === 0 || !hasValidPaths) {
-    return (
-      <div className="git-log-diff-area">
-        <button className="git-log-diff-toggle" type="button" onClick={() => {
-          const entry = perFileDiffs[0];
-          setDiffDialogFile({ path: "__all__", diff, changeType: "modified" });
-        }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-            style={{ transform: "rotate(0deg)", transition: "transform 150ms ease" }}>
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-          查看 Diff
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <div className="git-log-diff-area">
-        {groups.map((group) => (
-          <div className="flat-group" key={group.prefix}>
-            {group.prefix ? (
-              <div className="flat-group-header" title={group.prefix}>
-                <svg className="flat-folder-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                </svg>
-                <span>{group.prefix}</span>
-              </div>
-            ) : null}
-            {group.files.map((f) => (
-              <button
-                key={f.path}
-                className={`change-row flat ${selectedFile === f.path ? "selected" : ""}`}
-                type="button"
-                onClick={() => setSelectedFile(selectedFile === f.path ? null : f.path)}
-                onDoubleClick={() => {
-                  const d = perFileDiffs.find((pf: { path: string }) => pf.path === f.path);
-                  setDiffDialogFile({ path: f.path, diff: d?.diff ?? "", changeType: f.changeType });
-                }}
-              >
-                <span className={`change-badge ${f.changeType}`}>{f.changeType}</span>
-                <span className="change-path">{f.name}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-      <Modal open={diffDialogFile !== null} onClose={() => setDiffDialogFile(null)} labelledBy="diff-dialog-title">
-        <ModalHeading
-          eyebrow="Diff"
-          title={diffDialogFile?.path ?? ""}
-          titleId="diff-dialog-title"
-          onClose={() => setDiffDialogFile(null)}
-          t={t}
-        />
-        <section className="diff-panel diff-dialog-body">
-          {diffDialogFile ? (
-            <div className="panel-title-row">
-              <div className="diff-panel-heading">
-                <ChangeBadge status={diffDialogFile.changeType as any} t={t} />
-                <strong title={diffDialogFile.path}>{diffDialogFile.path}</strong>
-              </div>
-            </div>
-          ) : null}
-          <DiffCodeBlock content={diffDialogFile?.diff ?? ""} path={diffDialogFile?.path} />
-        </section>
-      </Modal>
-    </>
-  );
-}
-
-function renderDiffLines(diff: string) {
-  return diff.split("\n").map((line, i) => {
-    let cls = "";
-    const first = line.charAt(0);
-    if (first === "+" && !line.startsWith("+++")) cls = "diff-add";
-    else if (first === "-" && !line.startsWith("---")) cls = "diff-del";
-    else if (line.startsWith("@@")) cls = "diff-hunk";
-    else if (line.startsWith("diff ") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("rename ")) cls = "diff-meta";
-    return <span key={i} className={cls}>{line}{"\n"}</span>;
-  });
-}
-
-function parsePerFileDiffs(diff: string): { path: string; changeType: string; diff: string }[] {
-  // Git format: sections start with "diff --git a/path b/path"
-  if (diff.includes("diff --git")) {
-    const sections = diff.split(/(?=^diff --git )/m).filter((s) => s.includes("diff --git"));
-    return sections.map((section) => {
-      const headerMatch = section.match(/^diff --git a\/(.+) b\/(.+)$/m);
-      const path = headerMatch?.[2]?.trim() ?? "";
-      let changeType = "modified";
-      if (section.includes("new file mode")) changeType = "added";
-      else if (section.includes("deleted file mode")) changeType = "deleted";
-      else if (section.includes("rename from")) changeType = "renamed";
-      return { path, changeType, diff: section };
-    });
-  }
-  // SVN format: sections start with "Index: path"
-  if (diff.includes("Index: ")) {
-    const sections = diff.split(/(?=^Index: )/m).filter((s) => s.includes("Index: "));
-    return sections.map((section) => {
-      const match = section.match(/^Index: (.+)$/m);
-      const path = match?.[1]?.trim() ?? "";
-      let changeType = "modified";
-      if (section.includes("(added)")) changeType = "added";
-      else if (section.includes("(deleted)")) changeType = "deleted";
-      return { path, changeType, diff: section };
-    });
-  }
-  return [];
 }
 
 function formatLogDate(dateStr: string) {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ChangeStatus, GitStashEntry, OperationResult, Repository, VcsType } from "../../lib/api";
+import type { ChangeStatus, GitStashEntry, OperationResult, VcsType } from "../../lib/api";
 import { gitReset, gitStashPush, svnRevert, svnResolve, svnResolveAccept, svnUpdateForce, type SvnAcceptType } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
 import { Modal, ModalHeading } from "../shared/Modal";
@@ -25,41 +25,6 @@ interface ContextMenuState<T> {
   data: T;
   x: number;
   y: number;
-}
-
-interface RepoContextMenuOverlayProps {
-  menu: ContextMenuState<Repository> | null;
-  t: Translator;
-  onDeleteRequest: (repository: Repository) => void;
-  onClose: () => void;
-}
-
-export function RepoContextMenuOverlay({
-  menu,
-  t,
-  onDeleteRequest,
-  onClose,
-}: RepoContextMenuOverlayProps) {
-  if (!menu) return null;
-
-  return (
-    <div
-      className="context-menu"
-      style={{ left: menu.x, top: menu.y }}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <button
-        className="danger"
-        type="button"
-        onClick={() => {
-          onDeleteRequest(menu.data);
-          onClose();
-        }}
-      >
-        {t("menu.deleteRecord")}
-      </button>
-    </div>
-  );
 }
 
 interface IgnoreContextMenuOverlayProps {

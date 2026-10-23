@@ -28,6 +28,7 @@ interface ChangesPaneProps {
   ) => void;
   repositoryStatus: RepositoryStatus | null;
   defaultViewMode?: ViewMode;
+  onViewModeChange?: (mode: ViewMode) => void;
   onStageAll?: () => void;
   onUnstageAll?: () => void;
   onCommitStaged?: () => void;
@@ -138,6 +139,7 @@ export const ChangesPane = memo(function ChangesPane({
   onContextMenu,
   repositoryStatus,
   defaultViewMode = "flat",
+  onViewModeChange,
   onStageAll,
   onUnstageAll,
   onCommitStaged,
@@ -190,10 +192,19 @@ export const ChangesPane = memo(function ChangesPane({
     <aside className="changes-pane">
       <header className="changes-header">
         <div className="changes-header-row">
+          <input
+            placeholder={t("changes.filter")}
+            aria-label={t("changes.filter")}
+            value={filterText}
+            onChange={(event) => handleFilterChange(event.currentTarget.value)}
+          />
           <div className="view-toggle">
             <button
               className={`view-toggle-btn ${viewMode === "flat" ? "active" : ""}`}
-              onClick={() => setViewMode("flat")}
+              onClick={() => {
+                setViewMode("flat");
+                onViewModeChange?.("flat");
+              }}
               aria-label={t("changes.flatView")}
               title={t("changes.flatView")}
             >
@@ -201,7 +212,10 @@ export const ChangesPane = memo(function ChangesPane({
             </button>
             <button
               className={`view-toggle-btn ${viewMode === "tree" ? "active" : ""}`}
-              onClick={() => setViewMode("tree")}
+              onClick={() => {
+                setViewMode("tree");
+                onViewModeChange?.("tree");
+              }}
               aria-label={t("changes.treeView")}
               title={t("changes.treeView")}
             >
@@ -209,12 +223,6 @@ export const ChangesPane = memo(function ChangesPane({
             </button>
           </div>
         </div>
-        <input
-          placeholder={t("changes.filter")}
-          aria-label={t("changes.filter")}
-          value={filterText}
-          onChange={(event) => handleFilterChange(event.currentTarget.value)}
-        />
       </header>
 
       {changedFiles.length > 0 ? (
@@ -244,7 +252,6 @@ export const ChangesPane = memo(function ChangesPane({
                     >
                       <ChangeBadge status={file.status} t={t} isDir={file.isDir} />
                       <span className="change-path">{group.prefix ? file.name : file.path}</span>
-                      <span className="change-vcs">{file.vcsType === "git" ? "Git" : file.vcsType === "svn" ? "SVN" : file.vcsType}</span>
                     </button>
                   ))}
                 </div>

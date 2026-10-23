@@ -1,203 +1,3 @@
-use crate::command_exec::{run_command, run_command_args};
-use crate::models::WindowsContextMenuStatus;
-
-/// Returns the current executable path as a string.
-pub fn current_executable_path() -> Result<String, String> {
-    std::env::current_exe()
-        .map(|path| crate::command_exec::os_str_to_string(path.as_os_str()))
-        .map_err(|error| format!("无法读取当前程序路径：{error}"))
-}
-
-pub fn windows_context_menu_roots() -> [&'static str; 2] {
-    [
-        "HKCU\\Software\\Classes\\Directory\\shell\\GVMT",
-        "HKCU\\Software\\Classes\\Directory\\Background\\shell\\GVMT",
-    ]
-}
-
-pub fn windows_context_menu_installed() -> bool {
-    windows_context_menu_roots()
-        .into_iter()
-        .all(|root| run_command(["reg", "query", root]).is_ok())
-}
-
-pub fn install_context_menu_root(
-    root: &str,
-    executable_path: &str,
-    path_token: &str,
-) -> Result<(), String> {
-    set_registry_value(root, "MUIVerb", "GVMT")?;
-    set_registry_value(root, "Icon", executable_path)?;
-    set_registry_value(root, "SubCommands", "")?;
-
-    for (key, label, action) in [
-        ("open", "用 GVMT 打开", "--gvmt-open"),
-        ("detect", "检测仓库", "--gvmt-detect"),
-        ("update", "更新仓库", "--gvmt-update"),
-        ("commit", "提交变更", "--gvmt-commit"),
-    ] {
-        let item_key = format!("{root}\\shell\\{key}");
-        set_registry_default_value(&item_key, label)?;
-        set_registry_value(&item_key, "Icon", executable_path)?;
-        let command_key = format!("{item_key}\\command");
-        set_registry_default_value(
-            &command_key,
-            &format!("\"{executable_path}\" {action} \"{path_token}\""),
-        )?;
-    }
-
-    Ok(())
-}
-
-fn set_registry_default_value(key: &str, value: &str) -> Result<(), String> {
-    run_command_args(
-        "reg",
-        &[
-            "add".into(),
-            key.into(),
-            "/ve".into(),
-            "/t".into(),
-            "REG_SZ".into(),
-            "/d".into(),
-            value.into(),
-            "/f".into(),
-        ],
-    )
-    .map(|_| ())
-}
-
-fn set_registry_value(key: &str, name: &str, value: &str) -> Result<(), String> {
-    run_command_args(
-        "reg",
-        &[
-            "add".into(),
-            key.into(),
-            "/v".into(),
-            name.into(),
-            "/t".into(),
-            "REG_SZ".into(),
-            "/d".into(),
-            value.into(),
-            "/f".into(),
-        ],
-    )
-    .map(|_| ())
-}
-
-pub fn get_windows_context_menu_status_impl() -> Result<WindowsContextMenuStatus, String> {
-    if !cfg!(windows) {
-        return Ok(WindowsContextMenuStatus {
-            supported: false,
-            installed: false,
-            executable_path: None,
-            warning: Some("当前平台不支持 Windows 右键菜单。".to_string()),
-        });
-    }
-
-    let executable_path = current_executable_path()?;
-    Ok(WindowsContextMenuStatus {
-        supported: true,
-        installed: windows_context_menu_installed(),
-        executable_path: Some(executable_path),
-        warning: None,
-    })
-}
-
-pub fn install_windows_context_menu_impl() -> Result<WindowsContextMenuStatus, String> {
-    if !cfg!(windows) {
-        return Err("当前平台不支持 Windows 右键菜单。".to_string());
-    }
-
-    let executable_path = current_executable_path()?;
-    install_context_menu_root(
-        "HKCU\\Software\\Classes\\Directory\\shell\\GVMT",
-        &executable_path,
-        "%1",
-    )?;
-    install_context_menu_root(
-        "HKCU\\Software\\Classes\\Directory\\Background\\shell\\GVMT",
-        &executable_path,
-        "%V",
-    )?;
-
-    Ok(WindowsContextMenuStatus {
-        supported: true,
-        installed: windows_context_menu_installed(),
-        executable_path: Some(executable_path),
-        warning: None,
-    })
-}
-
-pub fn uninstall_windows_context_menu_impl() -> Result<WindowsContextMenuStatus, String> {
-    if !cfg!(windows) {
-        return Err("当前平台不支持 Windows 右键菜单。".to_string());
-    }
-
-    for root in windows_context_menu_roots() {
-        let _ = run_command_args("reg", &["delete".into(), root.to_string(), "/f".into()]);
-    }
-
-    get_windows_context_menu_status_impl()
-}
-
-#[cfg(windows)]
-pub fn show_message_box(title: &str, message: &str) {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK,
-    };
-
-    let title_wide: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
-    let msg_wide: Vec<u16> = OsStr::new(message).encode_wide().chain(Some(0)).collect();
-    let icon = if message.contains("失败") || message.contains("错误") {
-        MB_ICONERROR
-    } else {
-        MB_ICONINFORMATION
-    };
-    unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            msg_wide.as_ptr(),
-            title_wide.as_ptr(),
-            MB_OK | icon,
-        );
-    }
-}
-
-#[cfg(not(windows))]
-pub fn show_message_box(title: &str, message: &str) {
-    eprintln!("{title}: {message}");
-}
-
-#[cfg(windows)]
-pub fn hide_console_window() {
-    unsafe {
-        windows_sys::Win32::System::Console::FreeConsole();
-    }
-}
-
-#[cfg(not(windows))]
-pub fn hide_console_window() {}
-
-/// Allocate a console for CLI mode output.
-/// Called only when running in pure CLI mode with windows_subsystem="windows".
-#[cfg(windows)]
-pub fn alloc_console() {
-    unsafe {
-        // Try to attach to parent console first (e.g., launched from cmd).
-        // If that fails, allocate a new console.
-        if windows_sys::Win32::System::Console::AttachConsole(
-            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
-        ) == 0
-        {
-            windows_sys::Win32::System::Console::AllocConsole();
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn alloc_console() {}
 /// Uses a Windows named mutex. Returns `true` if this is the first instance,
 /// `false` if another instance is already running.
 pub fn ensure_single_instance() -> bool {
@@ -247,4 +47,78 @@ pub fn ensure_single_instance() -> bool {
     {
         true
     }
+}
+
+#[cfg(windows)]
+fn parse_colorref(value: &str) -> Option<u32> {
+    let hex = value.trim().trim_start_matches('#');
+    if hex.len() != 6 {
+        return None;
+    }
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    Some(((rgb & 0x0000ff) << 16) | (rgb & 0x00ff00) | ((rgb & 0xff0000) >> 16))
+}
+
+#[cfg(windows)]
+pub fn set_window_titlebar_theme(
+    hwnd: isize,
+    dark: bool,
+    caption_color: Option<&str>,
+    text_color: Option<&str>,
+    border_color: Option<&str>,
+) -> Result<(), String> {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+    };
+
+    let hwnd = hwnd as *mut core::ffi::c_void;
+    let dark_value: i32 = if dark { 1 } else { 0 };
+
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            &dark_value as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+
+        if let Some(color) = caption_color.and_then(parse_colorref) {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CAPTION_COLOR as u32,
+                &color as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+        if let Some(color) = text_color.and_then(parse_colorref) {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TEXT_COLOR as u32,
+                &color as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+        if let Some(color) = border_color.and_then(parse_colorref) {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                &color as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_window_titlebar_theme(
+    _hwnd: isize,
+    _dark: bool,
+    _caption_color: Option<&str>,
+    _text_color: Option<&str>,
+    _border_color: Option<&str>,
+) -> Result<(), String> {
+    Ok(())
 }

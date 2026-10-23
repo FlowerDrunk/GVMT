@@ -1,13 +1,10 @@
-import { FormEvent, MouseEvent, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  addRepository,
   deleteRepository,
-  detectRepository,
+  getRepositoryRevision,
   listRepositories,
-  refreshRepository,
   type Repository,
 } from "../lib/api";
-import { useContextMenu } from "./useContextMenu";
 import type { Translator } from "../lib/i18n";
 
 interface UseRepositoriesOptions {
@@ -21,22 +18,31 @@ export function useRepositories({ setStatus, setIsLoading, t }: UseRepositoriesO
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [path, setPath] = useState("");
   const [repositoryPendingDelete, setRepositoryPendingDelete] = useState<Repository | null>(null);
-  const repoContextMenu = useContextMenu<Repository>();
+  const revisionRequestRef = useRef(new Map<number, number>());
 
   const selectedRepository = useMemo(
     () => repositories.find((repository) => repository.id === selectedId) ?? repositories[0],
     [repositories, selectedId],
   );
 
-  const repositoryStats = useMemo(
-    () => ({
-      total: repositories.length,
-      git: repositories.filter((repository) => repository.vcsType === "git").length,
-      svn: repositories.filter((repository) => repository.vcsType === "svn").length,
-      unknown: repositories.filter((repository) => repository.vcsType === "unknown").length,
-    }),
-    [repositories],
-  );
+  const refreshLocalRevision = useCallback(async (id: number) => {
+    const requestId = (revisionRequestRef.current.get(id) ?? 0) + 1;
+    revisionRequestRef.current.set(id, requestId);
+    try {
+      const revision = await getRepositoryRevision(id);
+      if (typeof revision !== "string" || !revision.trim() || revisionRequestRef.current.get(id) !== requestId) return;
+      setRepositories((current) => current.some((repository) => repository.id === id && repository.branchOrRevision !== revision)
+        ? current.map((repository) => repository.id === id ? { ...repository, branchOrRevision: revision } : repository)
+        : current);
+    } catch {
+      // 读取失败时保留上一次已知版本。
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedRepository?.vcsType !== "svn") return;
+    void refreshLocalRevision(selectedRepository.id);
+  }, [selectedRepository?.id, selectedRepository?.vcsType, refreshLocalRevision]);
 
   async function refreshRepositories() {
     setIsLoading(true);
@@ -59,70 +65,6 @@ export function useRepositories({ setStatus, setIsLoading, t }: UseRepositoriesO
   useEffect(() => {
     void refreshRepositories();
   }, []);
-
-  async function handleAddRepository(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedPath = path.trim();
-    if (!trimmedPath) {
-      setStatus(t("status.enterRepoPath"));
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const repository = await addRepository({ path: trimmedPath });
-      await refreshRepositories();
-      setSelectedId(repository.id);
-      setPath("");
-      setStatus(t("status.repoAdded", { name: repository.name }));
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleDetect() {
-    if (!path.trim()) {
-      setStatus(t("status.enterDetectPath"));
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const detected = await detectRepository(path.trim());
-      setStatus(t("status.detectResult", { name: detected.name, type: detected.vcsType }));
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleRefreshSelected() {
-    if (!selectedRepository) {
-      setStatus(t("status.selectRepoFirst"));
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const refreshed = await refreshRepository(selectedRepository.id);
-      await refreshRepositories();
-      setSelectedId(refreshed.id);
-      setStatus(t("status.repoReDetected", { name: refreshed.name, type: refreshed.vcsType }));
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  function handleRepositoryContextMenu(event: MouseEvent<HTMLButtonElement>, repository: Repository) {
-    event.preventDefault();
-    setSelectedId(repository.id);
-    repoContextMenu.open(repository, event.clientX, event.clientY);
-  }
 
   async function handleDeleteRepositoryRecord() {
     if (!repositoryPendingDelete) return;
@@ -153,15 +95,10 @@ export function useRepositories({ setStatus, setIsLoading, t }: UseRepositoriesO
     path,
     setPath,
     selectedRepository,
-    repositoryStats,
     repositoryPendingDelete,
     setRepositoryPendingDelete,
     refreshRepositories,
-    handleAddRepository,
-    handleDetect,
-    handleRefreshSelected,
-    handleRepositoryContextMenu,
+    refreshLocalRevision,
     handleDeleteRepositoryRecord,
-    repoContextMenu,
   };
 }

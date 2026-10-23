@@ -14,7 +14,7 @@ export function CollapsibleCard({
   children: ReactNode;
 }) {
   return (
-    <div className="collapsible-card" data-card-id={cardId}>
+    <div className="collapsible-card" data-card-id={cardId} data-collapsed={collapsed}>
       <h3 className="card-heading">
         <button
           className="card-collapse-toggle"

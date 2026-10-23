@@ -232,26 +232,6 @@ fn advice_name(advice: SvnAdvice) -> &'static str {
     }
 }
 
-// ── Startup ───────────────────────────────────────────────────────────────
-
-#[derive(Debug, Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct StartupContext {
-    pub action: String,
-    pub path: String,
-}
-
-// ── Windows Context Menu ──────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowsContextMenuStatus {
-    pub supported: bool,
-    pub installed: bool,
-    pub executable_path: Option<String>,
-    pub warning: Option<String>,
-}
-
 // ── Commit Hooks ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -304,6 +284,7 @@ pub struct QualityScript {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QualityScriptInput {
+    pub id: Option<i64>,
     pub repository_id: i64,
     pub name: String,
     pub enabled: bool,

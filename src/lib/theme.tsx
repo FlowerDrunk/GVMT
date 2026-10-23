@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -27,6 +28,9 @@ const THEME_STYLE_PROPS = [
   "--body-bg",
   "--body-gradient-start",
   "--body-gradient-end",
+  "--font-ui",
+  "--font-display",
+  "--font-mono",
   "--surface",
   "--surface-strong",
   "--surface-muted",
@@ -180,12 +184,20 @@ const TOKEN_TO_CSS_VAR: Record<string, string[]> = {
   colorBgElevated: ["--surface-strong", "--surface-glass-strong"],
   colorBgSpotlight: ["--backdrop"],
   colorBgMask: ["--backdrop"],
+  colorBgMuted: ["--surface-muted", "--hover-bg"],
+  colorBgSoft: ["--surface-soft"],
+  colorRail: ["--rail"],
+  colorBgGlass: ["--surface-glass", "--surface-glass-strong"],
+  fontFamily: ["--font-ui"],
+  fontFamilyDisplay: ["--font-display"],
+  fontFamilyCode: ["--font-mono"],
   colorBorder: ["--line-strong", "--tree-line"],
   colorBorderSecondary: ["--line", "--line-alpha", "--line-strong-alpha"],
   borderRadius: ["--radius-md", "--radius-lg", "--radius-xl"],
   borderRadiusXS: ["--radius-xs"],
   borderRadiusSM: ["--radius-sm"],
   borderRadiusLG: ["--radius-lg"],
+  borderRadiusPill: ["--radius-pill"],
   padding: ["--space-md", "--control-padding-x"],
   paddingSM: ["--space-sm"],
   paddingLG: ["--space-lg"],
@@ -225,6 +237,38 @@ const TOKEN_TO_CSS_VAR: Record<string, string[]> = {
 
 export const DEFAULT_CUSTOM_THEME_JSON = "";
 
+export const FOREST_THEME_JSON = JSON.stringify({
+  algorithm: "light",
+  token: {
+    presetName: "forest",
+    colorPrimary: "#2b9348",
+    colorPrimaryHover: "#1a7a36",
+    colorPrimaryActive: "#0f5d27",
+    colorPrimaryBg: "#edf7f0",
+    colorPrimaryBgHover: "#d8efe0",
+    colorPrimaryBorder: "#a3d9b1",
+    colorPrimaryBorderHover: "#6cbd84",
+    colorSuccess: "#38b000",
+    colorError: "#e63946",
+    colorErrorBg: "#fce4e6",
+    colorErrorBorder: "#f5b7bd",
+    colorTextBase: "#1a3320",
+    colorBgBase: "#f5faf6",
+    colorBgContainer: "#ffffff",
+    colorBorder: "#c8e0cf",
+    colorBorderSecondary: "#dcebe1",
+    borderRadius: 8,
+    borderRadiusSM: 6,
+    borderRadiusLG: 12,
+    buttonPrimaryBg: "#2b9348",
+    buttonPrimaryHoverBg: "#1a7a36",
+    buttonSecondaryBg: "#edf7f0",
+    buttonSecondaryColor: "#2b9348",
+    buttonSecondaryBorderColor: "#a3d9b1",
+    buttonBorderRadius: 8,
+  },
+});
+
 function readStoredTheme(): ThemeMode {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored === "light" || stored === "dark" || stored === "system") return stored;
@@ -232,7 +276,74 @@ function readStoredTheme(): ThemeMode {
 }
 
 function readStoredCustomTheme(): string {
-  return localStorage.getItem(CUSTOM_THEME_STORAGE_KEY) ?? "";
+  const stored = localStorage.getItem(CUSTOM_THEME_STORAGE_KEY);
+  if (stored !== null) return stored;
+  localStorage.setItem(CUSTOM_THEME_STORAGE_KEY, FOREST_THEME_JSON);
+  return FOREST_THEME_JSON;
+}
+
+export type FontPreference =
+  | "theme"
+  | "system"
+  | "sans"
+  | "serif"
+  | "kai"
+  | "fangsong"
+  | "dengxian"
+  | "youyuan"
+  | "simhei"
+  | "lishu"
+  | "xingkai"
+  | "mono";
+
+const FONT_STORAGE_KEY = "gvmt-font";
+
+const FONT_STACKS: Record<Exclude<FontPreference, "theme">, string> = {
+  system: '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif',
+  sans: '"Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif',
+  serif: '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", Georgia, "Times New Roman", serif',
+  kai: '"KaiTi", "Kaiti SC", "STKaiti", "楷体", serif',
+  fangsong: '"FangSong", "STFangsong", "仿宋", serif',
+  dengxian: '"DengXian", "等线", "Microsoft YaHei", sans-serif',
+  youyuan: '"YouYuan", "幼圆", "Yuanti SC", "Microsoft YaHei", sans-serif',
+  simhei: '"SimHei", "黑体", "Heiti SC", "Microsoft YaHei", sans-serif',
+  lishu: '"LiSu", "隶书", "STLiti", serif',
+  xingkai: '"STXingkai", "华文行楷", "KaiTi", serif',
+  mono: '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace',
+};
+
+const FONT_PREFERENCES: FontPreference[] = [
+  "theme",
+  "system",
+  "sans",
+  "serif",
+  "kai",
+  "fangsong",
+  "dengxian",
+  "youyuan",
+  "simhei",
+  "lishu",
+  "xingkai",
+  "mono",
+];
+
+function readStoredFont(): FontPreference {
+  const stored = localStorage.getItem(FONT_STORAGE_KEY) as FontPreference | null;
+  return stored && FONT_PREFERENCES.includes(stored) ? stored : "theme";
+}
+
+function applyUnifiedFonts() {
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--font-display", "var(--font-ui)");
+  rootStyle.setProperty("--font-mono", "var(--font-ui)");
+}
+
+function applyFontOverride(font: FontPreference) {
+  const rootStyle = document.documentElement.style;
+  if (font !== "theme") {
+    rootStyle.setProperty("--font-ui", FONT_STACKS[font]);
+  }
+  applyUnifiedFonts();
 }
 
 function resolveTheme(mode: ThemeMode): ResolvedTheme {
@@ -244,6 +355,27 @@ function resolveTheme(mode: ThemeMode): ResolvedTheme {
 
 function isThemeAlgorithm(value: unknown): value is ThemeAlgorithm {
   return value === "light" || value === "dark" || value === "system";
+}
+
+function toTitlebarHex(value: string, fallback: string): string {
+  const trimmed = value.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(trimmed);
+  if (hexMatch) {
+    const hex = hexMatch[1];
+    if (hex.length === 3) {
+      return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`;
+    }
+    return `#${hex}`;
+  }
+
+  const rgbMatch = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(trimmed);
+  if (rgbMatch) {
+    const channel = (raw: string) =>
+      Math.max(0, Math.min(255, Math.round(Number(raw)))).toString(16).padStart(2, "0");
+    return `#${channel(rgbMatch[1])}${channel(rgbMatch[2])}${channel(rgbMatch[3])}`;
+  }
+
+  return fallback;
 }
 
 function normalizeTokenValue(value: ThemeTokenValue, tokenName: string): string {
@@ -310,8 +442,18 @@ function parseCustomTheme(json: string): ThemeValidationResult {
   }
 }
 
+function applyPresetAttribute(config: CustomThemeConfig | null) {
+  const presetName = config?.token?.presetName;
+  if (typeof presetName === "string" && presetName.trim()) {
+    document.documentElement.setAttribute("data-theme-preset", presetName.trim());
+  } else {
+    document.documentElement.removeAttribute("data-theme-preset");
+  }
+}
+
 function clearCustomThemeVariables() {
   const rootStyle = document.documentElement.style;
+  document.documentElement.removeAttribute("data-theme-preset");
   for (const property of THEME_STYLE_PROPS) {
     rootStyle.removeProperty(property);
   }
@@ -341,6 +483,7 @@ function applyCustomThemeVariables(config: CustomThemeConfig | null) {
 
     rootStyle.setProperty(toCssCustomPropertyName(tokenName), value);
   }
+  applyPresetAttribute(config);
 }
 
 function previewCustomThemeVariables(config: CustomThemeConfig | null) {
@@ -355,6 +498,7 @@ function previewCustomThemeVariables(config: CustomThemeConfig | null) {
     }
     rootStyle.setProperty(toCssCustomPropertyName(tokenName), value);
   }
+  applyPresetAttribute(config);
 }
 
 function applyThemeAttributesForPreview(config: CustomThemeConfig | null) {
@@ -367,6 +511,7 @@ function applyThemeAttributesForPreview(config: CustomThemeConfig | null) {
   document.documentElement.setAttribute("data-theme-resolved", resolveTheme(effectiveMode));
   document.documentElement.toggleAttribute("data-custom-theme", Boolean(config?.token));
   previewCustomThemeVariables(config);
+  applyFontOverride(readStoredFont());
 }
 
 function resolveModeForAttributes(mode: ThemeMode, customTheme: CustomThemeConfig | null): ThemeMode {
@@ -382,6 +527,7 @@ function applyThemeAttributes(mode: ThemeMode, customTheme: CustomThemeConfig | 
   document.documentElement.setAttribute("data-theme-resolved", resolveTheme(effectiveMode));
   document.documentElement.toggleAttribute("data-custom-theme", Boolean(customTheme?.token));
   applyCustomThemeVariables(customTheme);
+  applyFontOverride(readStoredFont());
 }
 
 interface ThemeContextValue {
@@ -389,7 +535,9 @@ interface ThemeContextValue {
   resolved: ResolvedTheme;
   customThemeJson: string;
   customThemeError: string | null;
+  font: FontPreference;
   setMode: (mode: ThemeMode) => void;
+  setFont: (font: FontPreference) => void;
   setCustomThemeJson: (json: string) => SetCustomThemeResult;
   resetCustomTheme: () => void;
   previewTheme: (json: string) => void;
@@ -399,6 +547,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(readStoredTheme);
+  const [font, setFontState] = useState<FontPreference>(readStoredFont);
   const [customThemeJson, setCustomThemeJsonState] = useState(readStoredCustomTheme);
   const [{ config: customThemeConfig, error: customThemeError }, setCustomThemeValidation] =
     useState<ThemeValidationResult>(() => parseCustomTheme(readStoredCustomTheme()));
@@ -414,6 +563,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setResolved(resolveTheme(resolveModeForAttributes(nextMode, customThemeConfig)));
     },
     [customThemeConfig],
+  );
+
+  const setFont = useCallback(
+    (nextFont: FontPreference) => {
+      localStorage.setItem(FONT_STORAGE_KEY, nextFont);
+      setFontState(nextFont);
+      applyThemeAttributes(mode, customThemeConfig);
+      applyFontOverride(nextFont);
+    },
+    [mode, customThemeConfig],
   );
 
   const setCustomThemeJson = useCallback(
@@ -474,18 +633,45 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener("change", handleChange);
   }, [mode, customThemeConfig]);
 
+  useEffect(() => {
+    if (font !== "theme") {
+      applyFontOverride(font);
+    }
+  }, [font, mode, customThemeJson]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const computed = getComputedStyle(document.documentElement);
+      const fallbackCaption = resolved === "dark" ? "#18181b" : "#faf7f2";
+      const fallbackText = resolved === "dark" ? "#f4f4f5" : "#23211e";
+      const caption = toTitlebarHex(computed.getPropertyValue("--body-bg"), fallbackCaption);
+      const text = toTitlebarHex(computed.getPropertyValue("--text"), fallbackText);
+      const border = toTitlebarHex(computed.getPropertyValue("--line-strong"), caption);
+      void invoke("set_native_titlebar_theme", {
+        dark: resolved === "dark",
+        captionColor: caption,
+        textColor: text,
+        borderColor: border,
+      }).catch(() => {});
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [customThemeJson, mode, resolved]);
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
       resolved,
       customThemeJson,
       customThemeError,
+      font,
       setMode,
+      setFont,
       setCustomThemeJson,
       resetCustomTheme,
       previewTheme,
     }),
-    [customThemeError, customThemeJson, mode, previewTheme, resetCustomTheme, resolved, setCustomThemeJson, setMode],
+    [customThemeError, customThemeJson, font, mode, previewTheme, resetCustomTheme, resolved, setCustomThemeJson, setFont, setMode],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

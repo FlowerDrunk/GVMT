@@ -1,7 +1,7 @@
 use crate::models::{CommitHook, CommitHookInput, OperationLog, QualityScript, QualityScriptInput, Repository};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::OnceLock;
-use std::{env, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 use tauri::Manager;
 
 pub fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -11,26 +11,6 @@ pub fn database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())?;
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory.join("gvmt.sqlite"))
-}
-
-pub fn database_path_fallback() -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Ok(appdata) = env::var("APPDATA") {
-            return PathBuf::from(appdata)
-                .join("com.flowerdrunk.gvmt")
-                .join("gvmt.sqlite");
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        if let Ok(home) = env::var("HOME") {
-            return PathBuf::from(home)
-                .join(".local/share/com.flowerdrunk.gvmt")
-                .join("gvmt.sqlite");
-        }
-    }
-    PathBuf::from("gvmt.sqlite")
 }
 
 /// 已完成建表与路径规范化的数据库文件。每进程对同一个库只做一次，
@@ -405,13 +385,24 @@ pub fn get_quality_scripts(connection: &Connection, repository_id: i64) -> Resul
 }
 
 pub fn upsert_quality_script(connection: &Connection, input: &QualityScriptInput) -> Result<i64, String> {
+    if let Some(id) = input.id {
+        let updated = connection
+            .execute(
+                "UPDATE quality_scripts
+                 SET name = ?2, enabled = ?3, shell = ?4, script = ?5, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?1 AND repository_id = ?6",
+                params![id, input.name, input.enabled as i32, input.shell, input.script, input.repository_id],
+            )
+            .map_err(|error| error.to_string())?;
+        if updated > 0 {
+            return Ok(id);
+        }
+    }
+
     connection
         .execute(
             "INSERT INTO quality_scripts (repository_id, name, enabled, shell, script)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT DO UPDATE SET
-             enabled = excluded.enabled, shell = excluded.shell, script = excluded.script,
-             updated_at = CURRENT_TIMESTAMP",
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![input.repository_id, input.name, input.enabled as i32, input.shell, input.script],
         )
         .map_err(|error| error.to_string())?;

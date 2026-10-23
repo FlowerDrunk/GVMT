@@ -2,9 +2,11 @@
 use std::os::windows::process::CommandExt;
 use std::{
     ffi::OsStr,
-    path::Path,
+    io::Read,
+    path::{Path, PathBuf},
     process::Command,
-    sync::Mutex,
+    sync::atomic::{AtomicU64, Ordering},
+    sync::{mpsc, Mutex},
 };
 
 #[cfg(windows)]
@@ -31,12 +33,29 @@ pub fn decode_command_output(bytes: &[u8]) -> String {
 
     #[cfg(windows)]
     {
-        if let Some(value) = decode_windows_ansi(bytes) {
-            return value;
+        // Git/SVN can mix UTF-8 metadata (paths, commit headers) with
+        // ANSI/GBK file content in the same diff. Decode line by line so
+        // one invalid byte doesn't force the whole patch through ANSI.
+        let mut decoded = String::new();
+        for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+            if index > 0 {
+                decoded.push('\n');
+            }
+            if let Ok(value) = String::from_utf8(line.to_vec()) {
+                decoded.push_str(&value);
+            } else if let Some(value) = decode_windows_ansi(line) {
+                decoded.push_str(&value);
+            } else {
+                decoded.push_str(&String::from_utf8_lossy(line));
+            }
         }
+        return decoded;
     }
 
-    String::from_utf8_lossy(bytes).into_owned()
+    #[cfg(not(windows))]
+    {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
 }
 
 #[cfg(windows)]
@@ -171,14 +190,27 @@ pub fn run_command_args(program: &str, args: &[String]) -> Result<String, String
     Ok(decode_command_output(&output.stdout).trim_end().to_string())
 }
 
-pub fn execute_script(shell: &str, script: &str) -> Result<(bool, String), String> {
-    let extension = match shell {
-        "powershell" => ".ps1",
-        _ => ".bat",
-    };
+pub fn run_command_succeeds<const N: usize>(parts: [&str; N]) -> Result<bool, String> {
+    let (program, args) = parts.split_first().ok_or_else(|| "命令为空".to_string())?;
+    let resolved_program = resolve_program(program);
+    let output = new_command(&resolved_program)
+        .args(args)
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok(output.status.success())
+}
 
-    let temp_dir = std::env::temp_dir();
-    let temp_file = temp_dir.join(format!("gvmt_hook_{}.{}", std::process::id(), extension));
+static SCRIPT_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn write_script_temp_file(shell: &str, script: &str) -> Result<PathBuf, String> {
+    let extension = if shell == "powershell" { "ps1" } else { "bat" };
+    let sequence = SCRIPT_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp_file = std::env::temp_dir().join(format!(
+        "gvmt_script_{}_{}.{}",
+        std::process::id(),
+        sequence,
+        extension
+    ));
 
     let file_bytes: Vec<u8> = if shell == "powershell" {
         // UTF-8 with BOM — PowerShell reads BOM-prefixed files correctly
@@ -193,33 +225,125 @@ pub fn execute_script(shell: &str, script: &str) -> Result<(bool, String), Strin
         { script.as_bytes().to_vec() }
     };
 
-    std::fs::write(&temp_file, &file_bytes).map_err(|error| format!("无法创建临时脚本文件: {error}"))?;
+    std::fs::write(&temp_file, file_bytes)
+        .map_err(|error| format!("无法创建临时脚本文件: {error}"))?;
+    Ok(temp_file)
+}
 
-    let result = match shell {
+pub fn execute_script(
+    shell: &str,
+    script: &str,
+    cwd: Option<&str>,
+) -> Result<(bool, String), String> {
+    execute_script_streaming(shell, script, cwd, &mut |_| {})
+}
+
+pub fn execute_script_streaming(
+    shell: &str,
+    script: &str,
+    cwd: Option<&str>,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<(bool, String), String> {
+    let temp_file = write_script_temp_file(shell, script)?;
+
+    let mut command = match shell {
         "powershell" => {
-            new_command("powershell")
+            let mut command = new_command("powershell");
+            command
                 .args(["-ExecutionPolicy", "Bypass", "-File"])
-                .arg(&temp_file)
-                .output()
+                .arg(&temp_file);
+            command
         }
         _ => {
-            new_command("cmd")
-                .args(["/c"])
-                .arg(&temp_file)
-                .output()
+            let mut command = new_command("cmd");
+            command.args(["/c"]).arg(&temp_file);
+            command
+        }
+    };
+    if let Some(directory) = cwd {
+        command.current_dir(directory);
+    }
+
+    let mut child = match command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp_file);
+            return Err(format!("执行脚本失败: {error}"));
         }
     };
 
+    let (sender, receiver) = mpsc::channel::<String>();
+    let stdout_thread = child.stdout.take().map(|stream| {
+        let sender = sender.clone();
+        std::thread::spawn(move || pump_script_stream(stream, sender))
+    });
+    let stderr_thread = child.stderr.take().map(|stream| {
+        let sender = sender.clone();
+        std::thread::spawn(move || pump_script_stream(stream, sender))
+    });
+    drop(sender);
+
+    let mut combined = String::new();
+    while let Ok(line) = receiver.recv() {
+        combined.push_str(&line);
+        combined.push('\n');
+        on_line(&line);
+    }
+
+    let status = child.wait();
+    if let Some(thread) = stdout_thread {
+        let _ = thread.join();
+    }
+    if let Some(thread) = stderr_thread {
+        let _ = thread.join();
+    }
     let _ = std::fs::remove_file(&temp_file);
 
-    match result {
-        Ok(output) => {
-            let stdout = decode_command_output(&output.stdout);
-            let stderr = decode_command_output(&output.stderr);
-            let combined = crate::utils::combine_command_streams(&stdout, &stderr);
-            Ok((output.status.success(), combined))
-        }
+    match status {
+        Ok(status) => Ok((status.success(), combined.trim_end().to_string())),
         Err(error) => Err(format!("执行脚本失败: {error}")),
+    }
+}
+
+fn pump_script_stream<R: Read>(mut stream: R, sender: mpsc::Sender<String>) {
+    let mut pending = Vec::new();
+    let mut buffer = [0u8; 4096];
+
+    loop {
+        let read = match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(_) => break,
+        };
+        pending.extend_from_slice(&buffer[..read]);
+
+        let mut line_start = 0;
+        for (index, byte) in pending.iter().enumerate() {
+            if *byte != b'\n' && *byte != b'\r' {
+                continue;
+            }
+            if index > line_start {
+                let line = decode_command_output(&pending[line_start..index]);
+                if !line.trim().is_empty() {
+                    let _ = sender.send(line);
+                }
+            }
+            line_start = index + 1;
+        }
+        if line_start > 0 {
+            pending.drain(..line_start);
+        }
+    }
+
+    if !pending.is_empty() {
+        let line = decode_command_output(&pending);
+        if !line.trim().is_empty() {
+            let _ = sender.send(line);
+        }
     }
 }
 

@@ -7,7 +7,6 @@ pub mod git;
 pub mod ignore;
 pub mod logging;
 pub mod models;
-pub mod startup;
 pub mod svn;
 pub mod utils;
 pub mod windows;
@@ -27,20 +26,18 @@ pub fn run() {
             commands::add_ignore_rule,
             commands::add_repository,
             commands::cancel_operation,
-            commands::check_gh_status,
             commands::check_remote_updates,
             commands::clear_operation_logs,
             commands::clone_repository,
             commands::commit_repository,
-            commands::consume_startup_context,
             commands::delete_repository,
             commands::detect_repository,
             commands::ensure_directory,
-            commands::get_windows_context_menu_status,
             commands::get_gh_repo_info,
             commands::get_ignore_rules,
             commands::get_repository_diff,
             commands::get_repository_status,
+            commands::get_repository_revision,
             commands::gh_list_actions,
             commands::gh_create_pr,
             commands::gh_list_directory,
@@ -55,13 +52,13 @@ pub fn run() {
             commands::git_stash_list,
             commands::git_stash_pop,
             commands::git_stash_push,
-            commands::install_windows_context_menu,
             commands::list_branches,
             commands::list_operation_logs,
             commands::delete_quality_script,
             commands::get_commit_hooks,
             commands::get_quality_scripts,
             commands::open_in_explorer,
+            commands::open_in_terminal,
             commands::list_repositories,
             commands::list_repository_files,
             commands::log_operation,
@@ -76,6 +73,7 @@ pub fn run() {
             commands::run_all_quality_scripts,
             commands::save_commit_hooks,
             commands::save_quality_script,
+            commands::set_native_titlebar_theme,
             commands::stage_all_files,
             commands::test_hook_script,
             commands::svn_remote_cat,
@@ -89,7 +87,6 @@ pub fn run() {
             commands::svn_update_force_streaming_cmd,
             commands::svn_revert,
             commands::switch_branch,
-            commands::uninstall_windows_context_menu,
             commands::unstage_all_files,
             commands::unstage_file,
             commands::update_gitignore,
@@ -99,5 +96,5 @@ pub fn run() {
             commands::update_svn_ignore,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GVMT");
+        .expect("error while running 汇栈");
 }

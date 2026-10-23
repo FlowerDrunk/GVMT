@@ -4,6 +4,7 @@ import type { ChangeItem, OperationResult, VcsType } from "../../lib/api";
 import type { Translator } from "../../lib/i18n";
 import { changeKey } from "../../lib/constants";
 import { Modal, ModalHeading } from "../shared/Modal";
+import { ThemedSelect } from "../shared/ThemedSelect";
 import { Switch } from "../ui/switch";
 import { ChangeBadge } from "../shared/ChangeBadge";
 import { Button } from "../ui/button";
@@ -373,12 +374,14 @@ export const CommitDialog = memo(function CommitDialog({
         <ModalHeading eyebrow={t("review.commitHooks")} title={t("review.commitHooks")} titleId="hook-dialog-title" onClose={() => setHookDialogOpen(false)} t={t} />
         <div className="hook-settings-body">
           <HookEditor
+            repositoryId={repositoryId}
             title={t("review.preCommit")}
             enabled={preEnabled} shell={preShell} script={preScript}
             onEnabledChange={setPreEnabled} onShellChange={setPreShell} onScriptChange={setPreScript}
             t={t}
           />
           <HookEditor
+            repositoryId={repositoryId}
             title={t("review.postCommit")}
             enabled={postEnabled} shell={postShell} script={postScript}
             onEnabledChange={setPostEnabled} onShellChange={setPostShell} onScriptChange={setPostScript}
@@ -397,10 +400,11 @@ export const CommitDialog = memo(function CommitDialog({
 });
 
 function HookEditor({
-  title, enabled, shell, script,
+  repositoryId, title, enabled, shell, script,
   onEnabledChange, onShellChange, onScriptChange,
   t,
 }: {
+  repositoryId: number | null;
   title: string; enabled: boolean; shell: "cmd" | "powershell"; script: string;
   onEnabledChange: (v: boolean) => void; onShellChange: (v: "cmd" | "powershell") => void;
   onScriptChange: (v: string) => void; t: Translator;
@@ -413,7 +417,7 @@ function HookEditor({
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await testHookScript(shell, script);
+      const result = await testHookScript(repositoryId, shell, script);
       setTestResult(result.success
         ? `✓ ${result.output.slice(0, 500)}`
         : `✗ ${result.output.slice(0, 500)}`);
@@ -429,10 +433,17 @@ function HookEditor({
       <label className="hook-editor-header">
         <input type="checkbox" checked={enabled} onChange={(e) => onEnabledChange(e.target.checked)} />
         <span>{title}</span>
-        <select value={shell} onChange={(e) => onShellChange(e.target.value as "cmd" | "powershell")} disabled={!enabled}>
-          <option value="cmd">CMD</option>
-          <option value="powershell">PowerShell</option>
-        </select>
+        <ThemedSelect
+          className="hook-shell-select"
+          value={shell}
+          options={[
+            { value: "cmd", label: "CMD" },
+            { value: "powershell", label: "PowerShell" },
+          ]}
+          onChange={(value) => onShellChange(value as "cmd" | "powershell")}
+          ariaLabel="Shell"
+          disabled={!enabled}
+        />
         <Button variant="ghost" size="sm" type="button" disabled={!enabled || !script.trim() || testing} onClick={handleTest}>
           {testing ? "…" : "测试"}
         </Button>

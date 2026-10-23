@@ -1,3 +1,4 @@
+import appIcon from "../../../src-tauri/icons/128x128.png";
 import type { VisibleSections } from "../../hooks/useVisibleSections";
 import type { Translator } from "../../lib/i18n";
 
@@ -10,6 +11,7 @@ interface ActivityRailProps {
   t: Translator;
   onOpenSettings: () => void;
   onOpenThemeSettings: () => void;
+  hideFiles?: boolean;
 }
 
 function RailIcon({ name }: { name: RailIconName }) {
@@ -78,10 +80,13 @@ export function ActivityRail({
   t,
   onOpenSettings,
   onOpenThemeSettings,
+  hideFiles = false,
 }: ActivityRailProps) {
   return (
     <aside className="activity-rail" aria-label={t("activity.aria")}>
-      <div className="rail-logo">G</div>
+      <div className="rail-logo" aria-hidden="true">
+        <img src={appIcon} alt="" />
+      </div>
       <nav className="rail-nav">
         <div className="rail-group">
           <button
@@ -94,16 +99,18 @@ export function ActivityRail({
             <RailIcon name="repo" />
             <small>{t("activity.repositories")}</small>
           </button>
-          <button
-            className={`rail-button ${visibleSections.files ? "active" : ""}`}
-            type="button"
-            title={visibleSections.files ? t("activity.closeFiles") : t("activity.openFiles")}
-            aria-pressed={visibleSections.files}
-            onClick={() => toggleSection("files")}
-          >
-            <RailIcon name="files" />
-            <small>{t("activity.files")}</small>
-          </button>
+          {!hideFiles ? (
+            <button
+              className={`rail-button ${visibleSections.files ? "active" : ""}`}
+              type="button"
+              title={visibleSections.files ? t("activity.closeFiles") : t("activity.openFiles")}
+              aria-pressed={visibleSections.files}
+              onClick={() => toggleSection("files")}
+            >
+              <RailIcon name="files" />
+              <small>{t("activity.files")}</small>
+            </button>
+          ) : null}
           <button
             className={`rail-button ${visibleSections.changes ? "active" : ""}`}
             type="button"

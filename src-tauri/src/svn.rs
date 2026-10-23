@@ -29,24 +29,13 @@ pub fn detect_svn_metadata(
     path: &str,
     repository_path: &Path,
 ) -> Result<SvnMetadata, String> {
-    // Try to get HEAD revision from server first (network required)
-    let head_revision = run_svn_text(&svn_args(&["info", "-r", "HEAD", path]), cli::TIMEOUT_READ)
-        .ok()
-        .and_then(|info| parse_svn_info_item(&info, "Revision"));
-
-    match svn_info(path) {
-        Ok(info) => Ok(SvnMetadata {
+    detect_svn_metadata_from_wc_db(repository_path).or_else(|_| {
+        let info = svn_info(path)?;
+        Ok(SvnMetadata {
             remote_url: parse_svn_info_item(&info, "URL"),
-            revision: head_revision.or_else(|| parse_svn_info_item(&info, "Revision")),
-        }),
-        Err(_) => {
-            let wc = detect_svn_metadata_from_wc_db(repository_path)?;
-            Ok(SvnMetadata {
-                revision: head_revision.or(wc.revision),
-                ..wc
-            })
-        }
-    }
+            revision: parse_svn_info_item(&info, "Revision"),
+        })
+    })
 }
 
 pub fn parse_svn_info_item(info: &str, label: &str) -> Option<String> {
@@ -1898,6 +1887,31 @@ pub fn try_cleanup_svn_workdir(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_work_copy_revision_without_remote_head() {
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("gvmt-svn-metadata-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(root.join(".svn")).unwrap();
+        let connection = Connection::open(root.join(".svn").join("wc.db")).unwrap();
+        connection.execute_batch("CREATE TABLE repository (id INTEGER, root TEXT);
+            CREATE TABLE nodes (local_relpath TEXT, repos_id INTEGER, repos_path TEXT, op_depth INTEGER, revision INTEGER);
+            INSERT INTO repository VALUES (1, 'https://example.invalid/svn');
+            INSERT INTO nodes VALUES ('', 1, 'trunk', 0, 202);").unwrap();
+        drop(connection);
+
+        let metadata = detect_svn_metadata(root.to_str().unwrap(), &root).unwrap();
+        assert_eq!(metadata.revision.as_deref(), Some("202"));
+        assert_eq!(
+            metadata.remote_url.as_deref(),
+            Some("https://example.invalid/svn/trunk")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     fn ignored(path: &str, rules: &str) -> bool {
         let patterns = parse_svnignore_patterns(rules);

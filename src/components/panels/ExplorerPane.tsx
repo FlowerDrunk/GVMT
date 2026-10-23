@@ -19,10 +19,14 @@ interface ExplorerPaneProps {
   onDeleteRepository: (repository: Repository) => void;
   onRefreshRepositories: () => void;
   onDropPath: (path: string) => void;
+  onCollapse: () => void;
   onSetStatus: (msg: string) => void;
   onCloneRepository: (url: string, path: string, shallow: boolean, ignoreExternals: boolean) => Promise<boolean>;
   isCloningActive?: boolean;
   latestSvnRevisions?: Record<number, string>;
+  changeCount?: number;
+  remoteBehind?: boolean;
+  conflictCount?: number;
   t: Translator;
 }
 
@@ -37,14 +41,18 @@ export function ExplorerPane({
   onDeleteRepository,
   onRefreshRepositories,
   onDropPath,
+  onCollapse,
   onSetStatus,
   onCloneRepository,
   isCloningActive,
   latestSvnRevisions = {},
+  changeCount = 0,
+  remoteBehind = false,
+  conflictCount = 0,
   t,
 }: ExplorerPaneProps) {
   const [isDragOver, setIsDragOver] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isPickingFolder, setIsPickingFolder] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
@@ -172,6 +180,16 @@ export function ExplorerPane({
     });
   }, [repositories, searchQuery]);
 
+  function closeAddDialog() {
+    if (isCloning) return;
+    setIsAddDialogOpen(false);
+    setAddError(null);
+    onPathChange("");
+    setRemoteUrl("");
+    setAddMode("local");
+    setIsPickingFolder(false);
+  }
+
   async function handlePickFolder() {
     setIsPickingFolder(true);
     try {
@@ -197,17 +215,21 @@ export function ExplorerPane({
 
       setIsCloning(true);
       setAddError(null);
+      // Clone runs in the background. Close the add dialog immediately so the
+      // progress dialog is visible and the rest of the app stays usable.
+      setIsAddDialogOpen(false);
       try {
         const ok = await onCloneRepository(trimmedUrl, trimmedPath, shallowClone, ignoreExternals);
         if (ok) {
           onPathChange("");
           setRemoteUrl("");
-          setShowAddForm(false);
+          setAddMode("local");
           setAddError(null);
           onRepositoriesChanged();
         }
       } catch (error) {
         setAddError(error instanceof Error ? error.message : String(error));
+        setIsAddDialogOpen(true);
       } finally {
         setIsCloning(false);
       }
@@ -230,7 +252,9 @@ export function ExplorerPane({
       }
       await addRepository({ path: trimmedPath });
       onPathChange("");
-      setShowAddForm(false);
+      setRemoteUrl("");
+      setAddMode("local");
+      setIsAddDialogOpen(false);
       setAddError(null);
       onRepositoriesChanged();
       onSetStatus(t("status.repoAdded", { name: detected.name }));
@@ -256,17 +280,10 @@ export function ExplorerPane({
     const file = event.dataTransfer.files[0] as (File & { path?: string }) | undefined;
     if (file?.path) {
       onDropPath(file.path);
+      setIsAddDialogOpen(true);
+      setAddError(null);
     }
   }
-
-  const stats = useMemo(
-    () => ({
-      git: repositories.filter((r) => r.vcsType === "git").length,
-      svn: repositories.filter((r) => r.vcsType === "svn").length,
-      mixed: repositories.filter((r) => r.vcsType === "mixed").length,
-    }),
-    [repositories],
-  );
 
   return (
     <aside
@@ -277,116 +294,42 @@ export function ExplorerPane({
     >
       <header className="pane-header">
         <div>
-          <h1>GVMT</h1>
-          <p>{t("explorer.subtitle")}</p>
+          <h1>{t("explorer.repoList")}</h1>
         </div>
         <div className="pane-header-actions">
           <button
             type="button"
-            className={`pane-add-btn ${showAddForm ? "active" : ""}`}
-            onClick={() => { setShowAddForm(!showAddForm); setAddError(null); }}
-            title={showAddForm ? t("ui.collapse") : t("explorer.addRepoBtn")}
+            className="pane-icon-btn pane-add-btn"
+            title={t("explorer.addRepoBtn")}
+            aria-label={t("explorer.addRepoBtn")}
+            aria-haspopup="dialog"
+            onClick={() => { setAddError(null); setIsAddDialogOpen(true); }}
           >
-            {showAddForm ? "−" : "+"}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+              <line x1="12" y1="11" x2="12" y2="17" />
+              <line x1="9" y1="14" x2="15" y2="14" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="pane-icon-btn"
+            title={t("activity.closeRepositories")}
+            aria-label={t("activity.closeRepositories")}
+            onClick={onCollapse}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
           </button>
         </div>
       </header>
-
-      {showAddForm ? (
-        <section className="add-strip">
-          <form onSubmit={handleAddRepository}>
-            <div className="add-mode-toggle">
-              <button type="button" className={`add-mode-btn ${addMode === "local" ? "active" : ""}`} onClick={() => { setAddMode("local"); setAddError(null); }}>{t("explorer.openRepo")}</button>
-              <button type="button" className={`add-mode-btn ${addMode === "remote" ? "active" : ""}`} onClick={() => { setAddMode("remote"); setAddError(null); }}>{t("explorer.cloneRepo")}</button>
-            </div>
-
-            {addMode === "remote" ? (
-              <>
-                <label>{t("explorer.remoteUrl")}</label>
-                <input
-                  type="text"
-                  placeholder={t("explorer.remoteUrlPlaceholder")}
-                  value={remoteUrl}
-                  onChange={(e) => setRemoteUrl(e.target.value)}
-                />
-                {remoteUrl.trim() ? (
-                  <div className="clone-options">
-                    <span className="clone-options-label">{isSvnUrl ? t("explorer.svnOptions") : t("explorer.gitOptions")}</span>
-                    {!isSvnUrl ? (
-                      <label className="shallow-clone-label">
-                        <input type="checkbox" checked={shallowClone} onChange={(e) => setShallowClone(e.target.checked)} />
-                        {t("explorer.shallowCloneDesc")}
-                      </label>
-                    ) : null}
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-
-            <label>{t("explorer.localDirectory")}</label>
-            <div className="path-picker-row">
-              <input
-                className="path-input"
-                type="text"
-                placeholder={t("explorer.localDirPlaceholder")}
-                value={path}
-                onChange={(e) => onPathChange(e.target.value)}
-                onBlur={async () => {
-                  const trimmed = path.trim();
-                  if (!trimmed) return;
-                  if (isTauriRuntime()) {
-                    try {
-                      const { invoke } = await import("@tauri-apps/api/core");
-                      await invoke("ensure_directory", { path: trimmed });
-                    } catch (error) {
-                      const msg = error instanceof Error ? error.message : String(error);
-                      if (!msg.includes("already exists") && !msg.includes("已存在")) {
-                        setAddError(t("explorer.dirCreateFailed", { msg }));
-                      }
-                    }
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="path-picker-icon"
-                onClick={handlePickFolder}
-                disabled={isPickingFolder || isCloning}
-                title={t("explorer.selectFolder")}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                </svg>
-              </button>
-            </div>
-            {addError ? <p className="add-repo-error">{addError}</p> : null}
-            {isCloning ? <p className="clone-progress-hint">{t("explorer.cloningInProgress")}</p> : null}
-            <div className="form-actions">
-              <Button
-                variant="secondary"
-                onClick={() => { setShowAddForm(false); setAddError(null); onPathChange(""); setRemoteUrl(""); setAddMode("local"); setIsPickingFolder(false); }}
-                type="button"
-              >
-                {t("ui.cancel")}
-              </Button>
-              <Button variant="default" type="submit" disabled={isAdding || isCloning || !path || !isTauriRuntime() || (addMode === "remote" && !remoteUrl.trim())}>
-                {isCloning ? t("explorer.cloning") : isAdding ? t("explorer.adding") : addMode === "remote" ? t("explorer.cloneRepoBtn") : t("explorer.addRepoBtn")}
-              </Button>
-            </div>
-          </form>
-          {!isTauriRuntime() ? <p className="inline-warning">{t("explorer.tauriWarning")}</p> : null}
-        </section>
-      ) : null}
 
       <section className="repo-section">
         <div className="repo-section-header">
           <div className="section-title">
             <span>{t("explorer.repoList")}</span>
-            <div className="repo-stats-pills">
-              {stats.git > 0 ? <span className="repo-stat-pill git">Git {stats.git}</span> : null}
-              {stats.svn > 0 ? <span className="repo-stat-pill svn">SVN {stats.svn}</span> : null}
-              {stats.mixed > 0 ? <span className="repo-stat-pill mixed">Mixed {stats.mixed}</span> : null}
-            </div>
+            <span className="repo-list-count">{filteredRepos.length}</span>
           </div>
 
           {repositories.length > 3 ? (
@@ -408,40 +351,64 @@ export function ExplorerPane({
               <span>{searchQuery ? t("explorer.noMatch") : t("explorer.dropHint")}</span>
             </div>
           ) : (
-            filteredRepos.map((repository) => (
+            filteredRepos.map((repository) => {
+              const isSelected = selectedRepository?.id === repository.id;
+              const rowChanges = isSelected ? changeCount : 0;
+              const rowBehind = isSelected && remoteBehind;
+              const rowConflicts = isSelected ? conflictCount : 0;
+              const statusKind = !repository.pathExists
+                ? "danger"
+                : rowConflicts > 0
+                  ? "danger"
+                  : rowBehind || rowChanges > 0
+                    ? "warn"
+                    : isSelected
+                      ? "ok"
+                      : "neutral";
+              return (
               <ContextMenu
                 key={repository.id}
                 trigger={
-                  <button
-                    className={`repo-item ${!repository.pathExists ? "repo-missing" : ""} ${selectedRepository?.id === repository.id ? "active" : ""}`}
-                    style={{ "--repo-accent": VCS_ACCENT[repository.vcsType] ?? "var(--line)" } as React.CSSProperties}
-                    type="button"
-                    onClick={() => onSelectRepository(repository.id)}
-                  >
-                    <span className={`repo-dot ${repository.pathExists ? statusTone(repository.vcsType) : "danger"}`} />
-                    <span className="repo-body">
-                      <span className="repo-header">
-                        <strong>{repository.name}</strong>
-                        {!repository.pathExists ? <span className="repo-missing-tag">已删除</span> : null}
-                        <span className={`repo-type ${repository.vcsType}`}>{getVcsLabels(t)[repository.vcsType]}</span>
+                  <div className="repo-row-wrap">
+                    <button
+                      className={`repo-item ${!repository.pathExists ? "repo-missing" : ""} ${isSelected ? "active" : ""}`}
+                      style={{ "--repo-accent": VCS_ACCENT[repository.vcsType] ?? "var(--line)" } as React.CSSProperties}
+                      type="button"
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => onSelectRepository(repository.id)}
+                    >
+                      <span className={`repo-dot ${repository.pathExists ? statusTone(repository.vcsType) : "danger"}`} />
+                      <span className="repo-body">
+                        <span className="repo-header">
+                          <strong>{repository.name}</strong>
+                          {!repository.pathExists ? <span className="repo-missing-tag">已删除</span> : null}
+                        </span>
+                        <span className="repo-meta">
+                          <span className={`repo-vcs ${repository.vcsType}`}>{getVcsLabels(t)[repository.vcsType]}</span>
+                          {(latestSvnRevisions[repository.id] ?? repository.branchOrRevision) ? (
+                            <>
+                              <span className="repo-meta-sep">·</span>
+                              <span className="repo-branch">{latestSvnRevisions[repository.id] ?? repository.branchOrRevision}</span>
+                            </>
+                          ) : null}
+                          {repository.tags ? (
+                            <>
+                              <span className="repo-meta-sep">·</span>
+                              <span className="repo-tags-row">
+                                {parseTags(repository.tags).map((tag) => (
+                                  <span key={tag} className="repo-tag-chip" style={{ background: tagColor(tag) }}>{tag}</span>
+                                ))}
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
                       </span>
-                      <span className="repo-meta">
-                        {(latestSvnRevisions[repository.id] ?? repository.branchOrRevision) ? (
-                          <>
-                            <span className="repo-branch">{latestSvnRevisions[repository.id] ?? repository.branchOrRevision}</span>
-                            {repository.tags ? <span className="repo-meta-sep">·</span> : null}
-                          </>
-                        ) : null}
-                        {repository.tags ? (
-                          <span className="repo-tags-row">
-                            {parseTags(repository.tags).map((tag) => (
-                              <span key={tag} className="repo-tag-chip" style={{ background: tagColor(tag) }}>{tag}</span>
-                            ))}
-                          </span>
-                        ) : null}
+                      <span className="repo-side">
+                        {rowChanges > 0 ? <span className="repo-count-chip">{rowChanges}</span> : null}
+                        <span className={`repo-status-pip ${statusKind}`} />
                       </span>
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 }
               >
                 <ContextMenuItem onSelect={() => openEditDialog(repository)}>
@@ -465,10 +432,106 @@ export function ExplorerPane({
                   {t("explorer.deleteRecordContext")}
                 </ContextMenuItem>
               </ContextMenu>
-            ))
+              );
+            })
           )}
         </div>
+
       </section>
+
+      <Modal
+        open={isAddDialogOpen}
+        onClose={closeAddDialog}
+        labelledBy="add-repo-title"
+        className="add-repo-modal"
+        preventBackdropClose={isCloning}
+      >
+        <ModalHeading
+          eyebrow={t("explorer.repoList")}
+          title={t("explorer.addRepoBtn")}
+          titleId="add-repo-title"
+          onClose={closeAddDialog}
+          t={t}
+        />
+        <form className="add-repo-form" onSubmit={handleAddRepository}>
+          <div className="add-mode-toggle">
+            <button type="button" className={`add-mode-btn ${addMode === "local" ? "active" : ""}`} onClick={() => { setAddMode("local"); setAddError(null); }}>{t("explorer.openRepo")}</button>
+            <button type="button" className={`add-mode-btn ${addMode === "remote" ? "active" : ""}`} onClick={() => { setAddMode("remote"); setAddError(null); }}>{t("explorer.cloneRepo")}</button>
+          </div>
+
+          {addMode === "remote" ? (
+            <>
+              <label>{t("explorer.remoteUrl")}</label>
+              <input
+                type="text"
+                placeholder={t("explorer.remoteUrlPlaceholder")}
+                value={remoteUrl}
+                onChange={(e) => setRemoteUrl(e.target.value)}
+              />
+              {remoteUrl.trim() ? (
+                <div className="clone-options">
+                  <span className="clone-options-label">{isSvnUrl ? t("explorer.svnOptions") : t("explorer.gitOptions")}</span>
+                  {!isSvnUrl ? (
+                    <label className="shallow-clone-label">
+                      <input type="checkbox" checked={shallowClone} onChange={(e) => setShallowClone(e.target.checked)} />
+                      {t("explorer.shallowCloneDesc")}
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          <label>{t("explorer.localDirectory")}</label>
+          <div className="path-picker-row">
+            <input
+              className="path-input"
+              type="text"
+              placeholder={t("explorer.localDirPlaceholder")}
+              value={path}
+              onChange={(e) => onPathChange(e.target.value)}
+              onBlur={async () => {
+                const trimmed = path.trim();
+                if (!trimmed) return;
+                if (isTauriRuntime()) {
+                  try {
+                    const { invoke } = await import("@tauri-apps/api/core");
+                    await invoke("ensure_directory", { path: trimmed });
+                  } catch (error) {
+                    const msg = error instanceof Error ? error.message : String(error);
+                    if (!msg.includes("already exists") && !msg.includes("已存在")) {
+                      setAddError(t("explorer.dirCreateFailed", { msg }));
+                    }
+                  }
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="path-picker-icon"
+              onClick={handlePickFolder}
+              disabled={isPickingFolder || isCloning}
+              title={t("explorer.selectFolder")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+            </button>
+          </div>
+          {addError ? <p className="add-repo-error">{addError}</p> : null}
+          {isCloning ? <p className="clone-progress-hint">{t("explorer.cloningInProgress")}</p> : null}
+          <div className="form-actions">
+            <Button variant="secondary" onClick={closeAddDialog} type="button">
+              {t("ui.cancel")}
+            </Button>
+            <Button variant="default" type="submit" disabled={isAdding || isCloning || !path || !isTauriRuntime() || (addMode === "remote" && !remoteUrl.trim())}>
+              {isCloning ? t("explorer.cloning") : isAdding ? t("explorer.adding") : addMode === "remote" ? t("explorer.cloneRepoBtn") : t("explorer.addRepoBtn")}
+            </Button>
+          </div>
+          {!isTauriRuntime() ? <p className="inline-warning">{t("explorer.tauriWarning")}</p> : null}
+        </form>
+      </Modal>
+
       {editRepo ? (
         <Modal open={true} onClose={() => setEditRepo(null)} labelledBy="edit-repo-title" className="edit-repo-modal">
           <ModalHeading eyebrow={t("explorer.editRepo")} title={editRepo.name} titleId="edit-repo-title" onClose={() => setEditRepo(null)} t={t} />

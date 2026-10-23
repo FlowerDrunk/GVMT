@@ -5,39 +5,59 @@ export type ViewModeSetting = "flat" | "tree";
 
 export type SvnDepth = "infinity" | "immediates" | "files" | "empty";
 
+export type LayoutStyle = "mission" | "flat";
+
 export interface AppSettings {
   autoRefresh: boolean;
   refreshIntervalMs: number;
-  remoteCheckEnabled: boolean;
-  remoteCheckIntervalMinutes: number;
   defaultViewMode: ViewModeSetting;
   language: AppLanguage;
   svnDepth: SvnDepth;
+  layoutStyle: LayoutStyle;
 }
 
 const SETTINGS_KEY = "gvmt-settings";
+const LAYOUT_VERSION_KEY = "gvmt-layout-version";
+const LAYOUT_VERSION = "2";
 
 const VALID_DEPTHS: SvnDepth[] = ["infinity", "immediates", "files", "empty"];
+const VALID_LAYOUTS: LayoutStyle[] = ["mission", "flat"];
 
 function readStoredSettings(): AppSettings {
+  const needsLayoutMigration = localStorage.getItem(LAYOUT_VERSION_KEY) !== LAYOUT_VERSION;
+  let settings: AppSettings = {
+    autoRefresh: true,
+    refreshIntervalMs: 12000,
+    defaultViewMode: "flat",
+    language: "zh-CN",
+    svnDepth: "infinity",
+    layoutStyle: "mission",
+  };
+
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return {
+      settings = {
         autoRefresh: parsed.autoRefresh ?? true,
         refreshIntervalMs: parsed.refreshIntervalMs ?? 12000,
-        remoteCheckEnabled: parsed.remoteCheckEnabled ?? false,
-        remoteCheckIntervalMinutes: parsed.remoteCheckIntervalMinutes ?? 60,
         defaultViewMode: parsed.defaultViewMode === "tree" ? "tree" : "flat",
         language: isAppLanguage(parsed.language) ? parsed.language : "zh-CN",
         svnDepth: VALID_DEPTHS.includes(parsed.svnDepth) ? parsed.svnDepth : "infinity",
+        layoutStyle: VALID_LAYOUTS.includes(parsed.layoutStyle) ? parsed.layoutStyle : "mission",
       };
     }
   } catch {
     // ignore corrupt data
   }
-  return { autoRefresh: true, refreshIntervalMs: 12000, remoteCheckEnabled: false, remoteCheckIntervalMinutes: 60, defaultViewMode: "flat", language: "zh-CN", svnDepth: "infinity" };
+
+  if (needsLayoutMigration) {
+    settings = { ...settings, layoutStyle: "mission" };
+    localStorage.setItem(LAYOUT_VERSION_KEY, LAYOUT_VERSION);
+    writeSettings(settings);
+  }
+
+  return settings;
 }
 
 function writeSettings(settings: AppSettings) {
