@@ -36,6 +36,8 @@ export interface ChangeItem {
   status: ChangeStatus;
   vcsType: VcsType;
   staged: boolean;
+  worktreeStatus?: ChangeStatus | null;
+  originalPath?: string | null;
   isDir?: boolean;
 }
 
@@ -74,6 +76,7 @@ export interface RepositoryStatus {
 }
 
 export interface DiffRequest {
+  staged?: boolean;
   path: string;
   vcsType: VcsType;
   status: ChangeStatus;
@@ -86,6 +89,8 @@ export interface CommitFileRequest {
 }
 
 export interface CommitRequest {
+  indexTree?: string;
+  exactScope?: boolean;
   message: string;
   push: boolean;
   files: CommitFileRequest[];
@@ -335,6 +340,14 @@ export async function commitRepository(id: number, input: CommitRequest): Promis
 
 export async function retryPush(id: number): Promise<OperationResult> {
   return invoke<OperationResult>("retry_push", { id });
+}
+
+export async function setGitStaging(id: number, paths: string[], staged: boolean) {
+  return invoke<OperationResult>("set_git_staging", { id, paths, staged });
+}
+
+export async function getGitIndex(id: number) {
+  return invoke<string>("get_git_index", { id });
 }
 
 export async function stageAllFiles(id: number): Promise<OperationResult> {
@@ -684,6 +697,8 @@ export async function svnRemoteCat(url: string): Promise<string> {
 // ── Remote Update Detection ──────────────────────────────────────────────
 
 export interface RemoteUpdateStatus {
+  ahead?: number | null;
+  behind?: number | null;
   hasUpdates: boolean;
   details: string | null;
 }

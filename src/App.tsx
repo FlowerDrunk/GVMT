@@ -1,4 +1,4 @@
-import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, MouseEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changeKey, getVcsLabels } from "./lib/constants";
 import { applyDocumentLanguage, createTranslator } from "./lib/i18n";
 import type { Translator } from "./lib/i18n";
@@ -76,23 +76,57 @@ import { Button } from "./components/ui/button";
 import { Modal, ModalHeading } from "./components/shared/Modal";
 import { DiffCodeBlock } from "./components/shared/CodeBlock";
 import { WorkspaceProvider, useWorkspace } from "./lib/WorkspaceContext";
+import { useNativeTitlebar } from "./lib/theme";
+
+const ModernWorkspace = lazy(() => import("./components/modern/ModernWorkspace"));
 
 function AppContent() {
-  const { t, settings, updateSettings, showToast, toasts, removeToast } = useWorkspace();
-
-  const [isLoading, setIsLoading] = useState(true);
-  const [hasInitialized, setHasInitialized] = useState(false);
+  const { t, settings, updateSettings, toasts, removeToast, setIsLoading, setStatus } = useWorkspace();
+  const repo = useRepositories({ setStatus, setIsLoading, t });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isThemeOpen, setIsThemeOpen] = useState(false);
+  const Layout = settings.layoutStyle === "modern" ? ModernWorkspace : ClassicWorkspace;
+
+  return (
+    <>
+      <Suspense fallback={<div role="status">{t("status.starting")}</div>}>
+        <Layout repo={repo} onSettings={() => setIsSettingsOpen(true)} onTheme={() => setIsThemeOpen(true)} />
+      </Suspense>
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
+
+      <SettingsDialog
+        open={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        t={t}
+        onUpdateSettings={updateSettings}
+      />
+
+      <ThemeDialog
+        open={isThemeOpen}
+        onClose={() => setIsThemeOpen(false)}
+        layoutStyle={settings.layoutStyle}
+        onLayoutStyleChange={(layoutStyle) => updateSettings({ layoutStyle })}
+        t={t}
+      />
+    </>
+  );
+}
+
+function ClassicWorkspace({ repo, onSettings, onTheme }: {
+  repo: ReturnType<typeof useRepositories>;
+  onSettings: () => void;
+  onTheme: () => void;
+}) {
+  const { t, settings, updateSettings, showToast, isLoading, setIsLoading, status, setStatus } = useWorkspace();
+  useNativeTitlebar();
+  const [hasInitialized, setHasInitialized] = useState(false);
   const [isActivityDialogOpen, setIsActivityDialogOpen] = useState(false);
   const [isBranchSwitcherOpen, setIsBranchSwitcherOpen] = useState(false);
   const [activeSidebarTab, setActiveSidebarTab] = useState<string>("changes");
-  const [status, setStatus] = useState(t("status.starting"));
 
   const { visibleSections, toggleSection } = useVisibleSections();
   const ignoreContextMenu = useContextMenu<{ path: string; vcsType: VcsType; status?: ChangeStatus }>();
-
-  const repo = useRepositories({ setStatus, setIsLoading, t });
 
   // Track initial load completion
   useEffect(() => {
@@ -635,8 +669,8 @@ function AppContent() {
         toggleSection={handleRailToggle}
         isLoading={isLoading}
         t={t}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenThemeSettings={() => setIsThemeOpen(true)}
+        onOpenSettings={onSettings}
+        onOpenThemeSettings={onTheme}
         hideFiles={isMission}
       />
 
@@ -1132,24 +1166,6 @@ function AppContent() {
         repository={repo.selectedRepository}
         t={t}
         onSwitched={(summary) => setStatus(summary)}
-      />
-
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
-
-      <SettingsDialog
-        open={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        t={t}
-        onUpdateSettings={updateSettings}
-      />
-
-      <ThemeDialog
-        open={isThemeOpen}
-        onClose={() => setIsThemeOpen(false)}
-        layoutStyle={settings.layoutStyle}
-        onLayoutStyleChange={(layoutStyle) => updateSettings({ layoutStyle })}
-        t={t}
       />
 
       <ActivityDetailDialog

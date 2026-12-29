@@ -1,0 +1,159 @@
+/* The two Latin subsets ship locally. See public/licenses for the OFL notices. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+}
+
+/* Set fallbacks on the root so portals and the native title bar agree. Inline
+   tokens from ThemeProvider, including explicit user fonts, take precedence. */
+:root:has(.wb) {
+  --wb-cjk: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei";
+  --font-ui: "Inter Variable", "Segoe UI Variable", var(--wb-cjk), system-ui, sans-serif;
+  --radius-xs: 6px;
+  --wb-selected: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  --wb-accent: color-mix(in srgb, var(--accent) 86%, var(--text));
+  --wb-danger: color-mix(in srgb, var(--danger-fg) 85%, var(--text));
+  --wb-positive: color-mix(in srgb, var(--success) 76%, var(--text));
+  --wb-field: color-mix(in srgb, var(--text) 4%, var(--surface));
+  --wb-side-selection: color-mix(in srgb, var(--text) 6%, var(--rail));
+  --wb-faint: color-mix(in srgb, var(--muted) 88%, var(--surface));
+  --wb-hairline: color-mix(in srgb, var(--text) 9%, transparent);
+  --wb-control-border: color-mix(in srgb, var(--text) 18%, transparent);
+  --wb-ring: color-mix(in srgb, var(--accent) 16%, transparent);
+  --wb-shadow: 0 1px 2px color-mix(in srgb, var(--text) 5%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--muted) 35%, transparent);
+  --shadow-elevated: 0 12px 32px -8px rgb(20 23 40 / 16%), 0 2px 7px rgb(20 23 40 / 7%);
+}
+
+/* Older layouts deliberately unify UI and code fonts. Restore explicit code
+   tokens here, including when the UI font is changed independently. */
+:root:has(.wb) body {
+  --font-mono: var(--theme-token-font-family-code, "JetBrains Mono Variable", "Cascadia Mono", Consolas, var(--wb-cjk), monospace);
+}
+
+:root[data-theme-resolved="light"]:has(.wb) {
+  color-scheme: light;
+  --rail: #f5f6f8;
+  --body-bg: var(--rail);
+  --surface: #fff;
+  --surface-strong: var(--surface);
+  --surface-glass: var(--surface);
+  --surface-glass-strong: var(--surface-strong);
+  --surface-soft: #f8f9fb;
+  --surface-muted: #eff1f5;
+  --line: #e9ebef;
+  --tree-line: #e1e4ea;
+  --line-strong: #dce0e7;
+  --text: #20232b;
+  --text-soft: #414652;
+  --muted: #656d7d;
+  --subtle: #6a7181;
+  --hover-bg: #eef0f4;
+  --hover-border: var(--line-strong);
+  --accent: #555bc9;
+  --accent-hover: #484eb8;
+  --accent-active: #4146a4;
+  --accent-soft: #eef0ff;
+  --accent-border: #b3b8ef;
+  --accent-focus-border: #7179d8;
+  --success: #178263;
+  --danger: #c23b45;
+  --danger-fg: #bd3642;
+  --warning: #9c5a13;
+  --info: #306dab;
+  --diff-added-bg: #e6f5ec;
+  --diff-deleted-bg: #feedee;
+  --diff-added-fg: #14704d;
+  --diff-deleted-fg: #b33b49;
+  --syntax-comment: #687487;
+  --syntax-keyword: #7854a2;
+  --syntax-property: #325f98;
+  --syntax-string: #147556;
+  --syntax-number: #a05b1b;
+  --syntax-tag: #a5415a;
+}
+:root[data-theme-resolved="dark"]:has(.wb) {
+  color-scheme: dark;
+  --rail: #16171b;
+  --body-bg: var(--rail);
+  --surface: #1c1d22;
+  --surface-strong: var(--surface);
+  --surface-glass: var(--surface);
+  --surface-glass-strong: var(--surface-strong);
+  --surface-soft: #22242a;
+  --surface-muted: #2d3038;
+  --line: #2c2e37;
+  --tree-line: #30333c;
+  --line-strong: #3a3d47;
+  --text: #ecedf2;
+  --text-soft: #cbd0da;
+  --muted: #a4aabb;
+  --subtle: #9198aa;
+  --hover-bg: #292c34;
+  --hover-border: var(--line-strong);
+  --accent: #6167d3;
+  --accent-hover: #575dc3;
+  --accent-active: #5258bc;
+  --accent-soft: #303355;
+  --accent-border: #565b9b;
+  --accent-focus-border: #939af5;
+  --success: #63c6a0;
+  --danger: #c33e4a;
+  --danger-fg: #f2828d;
+  --warning: #eab76d;
+  --info: #86b4ff;
+  --diff-added-bg: #1c382f;
+  --diff-deleted-bg: #40262e;
+  --diff-added-fg: #82d9aa;
+  --diff-deleted-fg: #ff97a0;
+  --syntax-comment: #9ba5ba;
+  --syntax-keyword: #c4aaee;
+  --syntax-property: #94bdff;
+  --syntax-string: #87d9b5;
+  --syntax-number: #f5bf83;
+  --syntax-tag: #fa9eac;
+  --wb-accent: color-mix(in srgb, var(--accent) 47%, var(--text));
+  --wb-selected: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  --wb-side-selection: color-mix(in srgb, var(--text) 9%, var(--rail));
+  --wb-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+  --shadow-elevated: 0 14px 38px -5px rgb(0 0 0 / 40%), 0 2px 8px rgb(0 0 0 / 24%);
+}
+
+/* Fill gaps in partial palettes from their own text and background colors. */
+:root[data-custom-theme]:has(.wb) {
+  --text-soft: color-mix(in srgb, var(--text) 82%, var(--surface));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--surface));
+  --subtle: color-mix(in srgb, var(--text) 61%, var(--surface));
+  --surface-soft: color-mix(in srgb, var(--text) 3%, var(--surface));
+  --hover-bg: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --accent-focus-border: var(--accent);
+}
+:root[data-theme-preset="forest"]:has(.wb) {
+  --wb-accent: color-mix(in srgb, var(--accent) 65%, var(--text));
+  --wb-positive: color-mix(in srgb, var(--success) 46%, var(--text));
+  --wb-primary: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+:root:has(.wb) [role="menu"] {
+  box-shadow: var(--shadow-elevated);
+  border-color: var(--line-strong);
+}
+:root:has(.wb) [role="menuitem"] {
+  font: 450 13px/1.5 var(--font-ui);
+}
+:root:has(.wb) [role="menuitem"][data-highlighted] {
+  background: var(--wb-selected);
+  color: var(--text);
+}
+:root:has(.wb) [role="menuitem"].danger {
+  color: var(--wb-danger);
+}

@@ -135,8 +135,22 @@ function tokenRegex(language: CodeLanguage) {
   );
 }
 
-function highlightLine(line: string, language: CodeLanguage): ReactNode[] {
-  if (language === "plain") return [line || " "];
+type EditSpan = readonly [start: number, end: number];
+
+// Split only the rendered text. Keep tokenization, selection and copying intact.
+function renderToken(text: string, offset: number, edit?: EditSpan): ReactNode {
+  if (!edit || offset >= edit[1] || offset + text.length <= edit[0]) return text;
+  const start = Math.max(0, edit[0] - offset);
+  const end = edit[1] - offset;
+  return (
+    <span key={offset}>
+      {text.slice(0, start)}<mark className="diff-edit">{text.slice(start, end)}</mark>{text.slice(end)}
+    </span>
+  );
+}
+
+function highlightLine(line: string, language: CodeLanguage, edit?: EditSpan): ReactNode[] {
+  if (language === "plain") return [renderToken(line || " ", 0, edit)];
 
   const regex = tokenRegex(language);
   const nodes: ReactNode[] = [];
@@ -145,19 +159,19 @@ function highlightLine(line: string, language: CodeLanguage): ReactNode[] {
 
   while ((match = regex.exec(line)) !== null) {
     if (match.index > cursor) {
-      nodes.push(line.slice(cursor, match.index));
+      nodes.push(renderToken(line.slice(cursor, match.index), cursor, edit));
     }
     const token = match[0];
     nodes.push(
       <span className={tokenClass(token, language)} key={`${match.index}-${token}`}>
-        {token}
+        {renderToken(token, match.index, edit)}
       </span>,
     );
     cursor = match.index + token.length;
   }
 
   if (cursor < line.length) {
-    nodes.push(line.slice(cursor));
+    nodes.push(renderToken(line.slice(cursor), cursor, edit));
   }
 
   return nodes.length > 0 ? nodes : [" "];
@@ -189,9 +203,14 @@ export function CodeBlock({ content, path, className }: CodeBlockProps) {
   );
 }
 
-export function DiffCodeBlock({ content, path, className }: CodeBlockProps) {
+interface DiffCodeBlockProps extends CodeBlockProps {
+  getEdits?: (lines: string[]) => ReadonlyMap<number, EditSpan>;
+}
+
+export function DiffCodeBlock({ content, path, className, getEdits }: DiffCodeBlockProps) {
   const language = detectCodeLanguage(path);
   const lines = content.split(/\r?\n/);
+  const edits = getEdits?.(lines);
   let oldLine = 0;
   let newLine = 0;
   let numbering = false;
@@ -238,7 +257,7 @@ export function DiffCodeBlock({ content, path, className }: CodeBlockProps) {
               </span>
               <span className="code-content">
                 {hasPrefix ? <span className="diff-prefix">{prefix}</span> : null}
-                {lineClassName === "meta" || lineClassName === "hunk" ? body || " " : highlightLine(body, language)}
+                {lineClassName === "meta" || lineClassName === "hunk" ? body || " " : highlightLine(body, language, edits?.get(index))}
               </span>
             </span>
           );

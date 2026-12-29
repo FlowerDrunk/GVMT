@@ -60,6 +60,8 @@ pub struct ChangeItem {
     pub status: String,
     pub vcs_type: String,
     pub staged: bool,
+    pub worktree_status: Option<String>,
+    pub original_path: Option<String>,
     #[serde(default)]
     pub is_dir: bool,
 }
@@ -67,6 +69,7 @@ pub struct ChangeItem {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffRequest {
+    pub staged: Option<bool>,
     pub path: String,
     pub vcs_type: String,
     pub status: String,
@@ -83,6 +86,9 @@ pub struct CommitFileRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitRequest {
+    pub index_tree: Option<String>,
+    #[serde(default)]
+    pub exact_scope: bool,
     pub message: String,
     pub push: bool,
     pub files: Vec<CommitFileRequest>,

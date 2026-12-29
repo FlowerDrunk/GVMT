@@ -1,0 +1,587 @@
+.wb .wb-middle {
+  container-type: inline-size;
+}
+.wb .wb-file-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+}
+
+.wb .wb-middle .wb-filter :is(.wb-search, select) {
+  border-color: var(--wb-hairline);
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+.wb .wb-middle .wb-filter :is(.wb-search, select):focus-within {
+  background: var(--surface);
+  border-color: var(--accent-focus-border);
+  box-shadow: 0 0 0 3px var(--wb-ring);
+}
+.wb .wb-middle .wb-filter button {
+  color: var(--muted);
+}
+.wb .wb-filelist .wb-file[data-active="true"],
+.wb .wb-middle .wb-history[aria-current="true"] {
+  background: var(--wb-selected);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 520;
+}
+.wb .wb-file-label .wb-file-icon {
+  color: var(--wb-faint);
+  stroke-width: 1.65;
+}
+.wb .wb-file[data-active="true"] .wb-file-icon {
+  color: var(--wb-accent);
+}
+.wb .wb-file[data-active="true"] .wb-path {
+  background: transparent;
+}
+.wb .wb-filelist .wb-file > button:not(.wb-path) {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  color: var(--text-soft);
+}
+.wb .wb-filelist .wb-file > button:not(.wb-path):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+.wb .wb-filelist .wb-file > button:not(.wb-path),
+.wb .wb-filelist .wb-section button {
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .wb .wb-filelist .wb-file:not(:hover, :focus-within, [data-active="true"]) > button:not(.wb-path),
+  .wb .wb-filelist .wb-section:not(:hover, :focus-within, :has(input:checked, input:indeterminate)) button {
+    opacity: 0;
+  }
+}
+.wb .wb-filelist .wb-path .change-badge,
+.wb-dialog.wb-commit-review .change-badge {
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  font-size: 12px;
+  font-weight: 460;
+  line-height: 18px;
+}
+:is(.wb .wb-filelist, .wb-dialog.wb-commit-review) .change-badge:is(.modified, .renamed) {
+  color: var(--wb-accent);
+}
+:is(.wb .wb-filelist, .wb-dialog.wb-commit-review) .change-badge.added {
+  color: var(--wb-positive);
+}
+:is(.wb .wb-filelist, .wb-dialog.wb-commit-review) .change-badge:is(.deleted, .missing, .conflicted) {
+  color: var(--wb-danger);
+}
+
+.wb .wb-file-label small {
+  flex-shrink: 4;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.wb .wb-filelist .wb-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 28px;
+  padding-block: 3px;
+  gap: 4px;
+}
+
+.wb .wb-filelist .wb-section {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--muted);
+}
+.wb .wb-filelist .wb-section:not(:first-child) {
+  margin-top: 7px;
+}
+.wb .wb-filelist .wb-section strong {
+  font-weight: 540;
+  color: var(--text-soft);
+}
+.wb .wb-filelist .wb-section small {
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  margin-left: -2px;
+}
+.wb .wb-filelist .wb-section button {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 100%;
+  font-weight: 400;
+}
+
+.wb .wb-filelist .wb-file {
+  scroll-margin-top: 34px;
+  gap: 8px;
+}
+
+.wb .wb-compose .wb-commit-target {
+  color: var(--text-soft);
+  font-weight: 550;
+  font-size: 13px;
+}
+.wb .wb-compose .wb-quality-check:not(.wb-danger, .wb-ok) {
+  color: var(--muted);
+}
+.wb .wb-compose .wb-quality-check {
+  flex: none;
+}
+.wb .wb-compose .wb-quality-check:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wb .wb-middle .wb-compose textarea {
+  border: 1px solid var(--line-strong);
+  font-weight: 430;
+  border-radius: 7px;
+  padding: 8px 10px;
+  box-shadow: var(--wb-shadow);
+}
+.wb .wb-middle .wb-compose textarea:focus {
+  box-shadow: 0 0 0 3px var(--wb-ring);
+  outline: none;
+  border-color: var(--accent-focus-border);
+}
+.wb-dialog.wb-commit-review {
+  gap: 12px;
+  border-radius: var(--radius-md);
+  padding: 20px;
+}
+.wb-dialog.wb-commit-review .eyebrow {
+  text-transform: none;
+  font-weight: 500;
+}
+.wb-dialog.wb-commit-review .modal-heading h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.wb-dialog.wb-commit-review .wb-review-note {
+  color: var(--text-soft);
+}
+.wb-dialog.wb-commit-review .wb-scope {
+  border-top: 1px solid var(--line);
+  margin-top: -3px;
+}
+.wb-dialog.wb-commit-review .wb-scope li {
+  align-items: center;
+  padding: 8px 0;
+}
+.wb-dialog.wb-commit-review pre {
+  margin: 0;
+  font: inherit;
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft);
+}
+.wb-dialog.wb-commit-review .wb-line:last-child {
+  padding-top: 4px;
+}
+
+/* A continuous spine makes the log scannable without suggesting branch ancestry. */
+.wb .wb-middle .wb-history {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  padding: 7px 12px 7px 32px;
+}
+.wb .wb-middle .wb-history::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+}
+.wb .wb-middle .wb-history:first-child::before {
+  top: 17px;
+}
+.wb .wb-middle .wb-history:last-child::before {
+  bottom: calc(100% - 17px);
+}
+.wb .wb-middle .wb-history::after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: 12px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 2px solid var(--subtle);
+  background: var(--surface);
+  border-radius: 50%;
+}
+.wb .wb-middle .wb-history[aria-current="true"]::after {
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+  box-shadow: 0 0 0 3px var(--wb-selected);
+}
+.wb .wb-history-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 400;
+}
+.wb .wb-history-meta code {
+  font: 450 12px var(--font-mono);
+  color: var(--muted);
+}
+.wb .wb-history-meta time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.wb-detail-preview,
+.wb-file-preview {
+  display: contents;
+}
+.wb .wb-preview .wb-pane-head {
+  gap: 4px;
+  color: var(--muted);
+  border-color: transparent;
+}
+.wb .wb-preview .wb-pane-head strong {
+  color: var(--text);
+  font-weight: 560;
+}
+.wb .wb-file-preview .wb-preview-title {
+  display: flex;
+  align-items: baseline;
+}
+.wb .wb-preview .wb-preview-path {
+  flex-shrink: 5;
+  color: var(--muted);
+  font-weight: 420;
+}
+.wb .wb-preview .wb-file-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--wb-field);
+}
+.wb .wb-preview .wb-file-switch button {
+  padding: 2px 7px;
+  color: var(--muted);
+}
+.wb .wb-preview .wb-file-switch button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--wb-shadow), 0 0 0 1px var(--wb-hairline);
+  font-weight: 540;
+}
+
+.wb-content .wb-caption.wb-diff-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 4px 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Keep file identity and actions on one line when the preview has room.
+   Warnings, history metadata and the fullscreen viewer retain their own row. */
+@container (min-width:540px) {
+  .wb-file-preview:has(.wb-diff-tools) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-rows: 41px minmax(0, 1fr);
+    align-items: center;
+    flex: 1;
+    min-height: 0;
+    column-gap: 4px;
+  }
+  .wb .wb-file-preview:has(.wb-diff-tools) > :is(.wb-pane-head, .wb-content) {
+    display: contents;
+  }
+  .wb-file-preview:has(.wb-diff-tools) .wb-pane-head strong {
+    grid-area: 1/1;
+    margin-left: 14px;
+  }
+  .wb-file-preview .wb-caption.wb-diff-tools {
+    grid-area: 1/2;
+    padding: 0;
+    border: 0;
+    gap: 4px;
+  }
+  .wb-file-preview .wb-diff-tools > span:first-child {
+    max-width: 125px;
+    margin-right: 6px;
+  }
+  .wb-file-preview .wb-file-switch {
+    grid-area: 1/3;
+  }
+  .wb-file-preview .wb-pane-head > button {
+    grid-area: 1/4;
+    margin-right: 8px;
+  }
+  .wb-file-preview:has(.wb-diff-tools) .code-block {
+    grid-area: 2/1/3/-1;
+    align-self: stretch;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.wb-diff-tools > span:first-child {
+  margin-right: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.wb-content .wb-add-count {
+  color: var(--diff-added-fg);
+}
+.wb-content .wb-del-count {
+  color: var(--diff-deleted-fg);
+  margin-right: 4px;
+}
+.wb-diff-tools :is(.wb-add-count, .wb-del-count) {
+  font: 600 12px var(--font-mono);
+}
+.wb-content .code-block .code-gutter {
+  color: var(--muted);
+}
+.wb-content .code-block .code-line:is(.added, .deleted) .code-gutter {
+  color: var(--change-fg);
+  background: color-mix(in srgb, var(--change-fg) 6%, transparent);
+}
+.wb-content .code-block .code-line:is(.hunk, .meta) {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+.wb-content .code-block .code-line:is(.added, .deleted) {
+  color: var(--text);
+}
+.wb-content .code-block .code-line.added {
+  --change-fg: var(--diff-added-fg);
+  background: var(--diff-added-bg);
+}
+.wb-content .code-block .code-line.deleted {
+  --change-fg: var(--diff-deleted-fg);
+  background: var(--diff-deleted-bg);
+}
+.wb-content .diff-edit {
+  color: var(--text);
+  background: color-mix(in srgb, var(--change-fg) 16%, transparent);
+  font-weight: 550;
+  border-radius: 3px;
+}
+.wb-content .code-block .code-content [class^="syntax-"] {
+  font-weight: 470;
+}
+.wb-content .code-block .syntax-keyword {
+  color: color-mix(in srgb, var(--syntax-keyword) 58%, var(--text));
+}
+.wb-content .code-block .syntax-property {
+  color: color-mix(in srgb, var(--syntax-property) 58%, var(--text));
+}
+.wb-content .code-block .syntax-number {
+  color: color-mix(in srgb, var(--syntax-number) 72%, var(--text));
+}
+.wb-content .code-block .syntax-string {
+  color: color-mix(in srgb, var(--syntax-string) 72%, var(--text));
+}
+.wb-content .code-block .diff-prefix {
+  color: var(--change-fg, currentColor);
+  display: inline-block;
+  width: 1.4em;
+  text-align: center;
+  font-weight: 600;
+  text-indent: 0;
+}
+.wb-content .code-block .code-line.hunk .code-content,
+.wb-content .code-block .code-line.meta .code-content,
+.wb-content .code-block:not(.diff-code-block) .code-content {
+  padding-left: 6px;
+}
+.wb-content .code-block .code-line:has(.diff-prefix) .code-content {
+  padding-left: 1.4em;
+  text-indent: -1.4em;
+}
+.wb-content .code-block .code-line.hunk {
+  padding-block: 3px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.wb-content .wb-revision .code-line:first-child {
+  font-weight: 600;
+  color: var(--text-soft);
+  margin-bottom: 4px;
+}
+.wb-content .code-block.wb-stat {
+  white-space: normal;
+  font-size: 12px;
+  padding: 0;
+}
+.wb-stat .wb-stat-heading,
+.wb-stat-total {
+  padding: 7px 12px;
+  color: var(--text-soft);
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.wb-stat .wb-stat-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  color: var(--muted);
+  font-weight: 500;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+}
+.wb-stat .wb-stat-heading code {
+  color: var(--text-soft);
+  margin-right: auto;
+  font: 600 12px var(--font-mono);
+}
+.wb-stat .wb-stat-row > span:last-child {
+  white-space: nowrap;
+}
+.wb-stat .wb-stat-row {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  padding: 4px 12px;
+  color: var(--text-soft);
+}
+.wb-stat .wb-stat-row:hover {
+  background: var(--hover-bg);
+}
+.wb-stat .wb-stat-row > span:first-child {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.wb-stat[data-wrap="false"] .wb-stat-row {
+  white-space: nowrap;
+  min-width: max-content;
+}
+.wb-stat .wb-stat-delta {
+  width: 7em;
+  flex: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.wb-stat .wb-stat-delta > span:first-child {
+  color: var(--diff-added-fg);
+}
+.wb-stat .wb-stat-delta > span:last-child {
+  color: var(--diff-deleted-fg);
+}
+.wb-content .wb-diff-tools button {
+  color: var(--muted);
+  height: 23px;
+  min-height: 0;
+  width: 24px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  padding: 0;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.wb-content .wb-diff-tools button:is(:hover, [aria-pressed="true"]) {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.wb-content .wb-wrapped code,
+.wb-content .wb-wrapped .code-line {
+  min-width: 0;
+}
+
+.wb-content .wb-wrapped .code-line {
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+
+.wb-content .wb-wrapped.diff-code-block .code-line {
+  grid-template-columns: 36px 36px minmax(0, 1fr);
+}
+
+.wb-content .wb-wrapped .code-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+@container (max-width: 460px) {
+  .wb-stat .wb-stat-delta {
+    display: none;
+  }
+  .wb-stat .wb-stat-row {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+@container (max-width: 340px) {
+  .wb .wb-preview .wb-pane-head {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .wb .wb-preview .wb-file-switch button {
+    padding-inline: 5px;
+  }
+  .wb-content .wb-caption.wb-diff-tools {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  .wb .wb-file-label small {
+    display: none;
+  }
+  .wb .wb-filelist :is(.wb-section, .wb-file) {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+  .wb .wb-compose .wb-line {
+    gap: 4px;
+  }
+  .wb .wb-compose {
+    padding-inline: 9px;
+  }
+  .wb .wb-filter {
+    padding-inline: 8px;
+  }
+}
+@container (max-width: 300px) {
+  .wb .wb-file-label .wb-file-icon {
+    display: none;
+  }
+  .wb .wb-filter .wb-search {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .wb .wb-filter button {
+    padding-inline: 4px;
+  }
+}
+@media (max-height: 620px) {
+  .wb .wb-filelist .wb-section {
+    height: 26px;
+  }
+  .wb .wb-filelist .wb-file {
+    height: 29px;
+  }
+  .wb .wb-middle .wb-history {
+    padding-block: 6px;
+  }
+}

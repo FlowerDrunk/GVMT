@@ -1,0 +1,58 @@
+.wb .wb-command-menu {
+  width: min(272px, 76vw);
+  max-height: calc(100dvh - 72px);
+  scrollbar-width: thin;
+}
+.wb .wb-command-menu small {
+  display: block;
+  color: var(--muted);
+  padding: 4px 9px;
+}
+.wb .wb-command-menu small:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.wb .wb-command-menu small.wb-danger {
+  color: var(--wb-danger);
+}
+.wb .wb-command-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 5px 9px;
+}
+.wb .wb-command-menu button:focus-visible {
+  background: var(--wb-selected);
+}
+.wb .wb-command-menu button:disabled:hover {
+  background: transparent;
+}
+.wb .wb-command-menu span {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 9px 6px;
+}
+.wb-dialog .wb-confirm-description,
+.wb-dialog .wb-confirm-path {
+  overflow-wrap: anywhere;
+}
+.wb-dialog .wb-confirm-path {
+  padding: 8px 10px;
+  background: var(--surface-muted);
+  font: 12px/1.5 var(--font-mono);
+  border-radius: var(--radius-xs);
+}
+.wb-dialog .wb-confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wb-danger);
+  cursor: pointer;
+}
+.wb-dialog .wb-line.wb-confirm-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>HuiStack · 桌面界面参考</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--page:#fff;--nav:#f7f8fa;--ink:#171a1f;--sub:#666e79;--line:#e7e9ed;--hover:#edeff3;--accent:#5350cb;--active:#e9e8fa;--stage:#f0f1f4}
+body{margin:0;font:14px/1.6 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:var(--ink);background:var(--page);display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}
+@media (prefers-color-scheme:dark){
+:root{color-scheme:dark;--page:#18191c;--nav:#141517;--ink:#ececf0;--sub:#a3a6af;--line:#2b2d31;--hover:#23252a;--accent:#b4affb;--active:#302e4d;--stage:#101113}
+}
+button,a{color:inherit;cursor:pointer;font:inherit}
+a{color:var(--sub);text-decoration:none}a:hover{color:var(--accent);text-decoration:underline}
+button{background:none;border:0;padding:0}button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+aside{display:flex;flex-direction:column;background:var(--nav);padding:22px 14px;gap:22px;border-right:1px solid var(--line)}
+header{padding:0 10px;display:flex;gap:9px;font-size:16px;letter-spacing:-.3px;align-items:center}header img{width:26px}
+header span{color:var(--sub);font-size:12px;padding-left:6px}
+nav{display:grid;gap:2px}
+nav button{display:grid;grid-template-columns:23px 1fr;align-items:center;text-align:left;line-height:1.5;padding:7px 10px;border-radius:7px}
+nav button:hover,.switch button:hover{background:var(--hover)}
+nav button[aria-pressed=true]{background:var(--active)}
+nav small{font:11px/1.5 Consolas,monospace;color:var(--sub);grid-row:span 2}
+nav button[aria-pressed=true] small,nav button[aria-pressed=true] strong{color:var(--accent)}
+nav span{color:var(--sub);font-size:12px}nav strong{font-size:14px;font-weight:600}
+footer{margin-top:auto;padding:0 9px;color:var(--sub);font-size:12px}
+main{width:100%;max-width:1590px;margin:0 auto;padding:20px clamp(22px,3.25vw,56px);min-width:0}
+.bar,.tools,.credits,.choices{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar,.tools,.credits{justify-content:space-between}
+.bar{padding-bottom:14px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;font-weight:600;margin:0;letter-spacing:-.2px}h1 span{font-weight:400;color:var(--sub);font-size:14px;margin-left:10px}
+.switch{display:flex;gap:2px;padding:3px;background:var(--nav);border:1px solid var(--line);border-radius:8px}
+.switch button{font-size:12px;line-height:25px;padding:0 10px;color:var(--sub);border-radius:5px}
+.switch button[aria-pressed=true]{background:var(--page);box-shadow:0 1px 4px #0002;color:var(--ink);font-weight:600}
+.tools{font-size:12px;color:var(--sub);padding:12px 0;min-height:47px}
+.choices button[aria-pressed=true]{color:var(--ink);font-weight:600}
+.choices button[aria-pressed=true]:after{content:"";display:block;height:1px;background:currentColor}
+.stage{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.stage.both{grid-template-columns:repeat(2,minmax(0,1fr))}
+.figure{width:100%;min-width:0;position:relative;height:clamp(300px,100vh - 310px,860px);background:var(--stage);border-radius:9px;overflow:hidden;cursor:zoom-in;display:grid;place-items:center;padding:14px}
+.both .figure{height:clamp(230px,28vw,500px);padding:8px}
+.figure img{position:absolute;width:calc(100% - 28px);height:calc(100% - 28px);object-fit:contain}
+.both img{width:calc(100% - 14px);height:calc(100% - 14px)}
+figure{margin:0;min-width:0}figcaption,.credits{font-size:12px;color:var(--sub);padding-top:8px}
+h2{margin:18px 0 6px;font-size:clamp(17px,1.6vw,22px);font-weight:600;letter-spacing:-.35px}
+p{color:var(--sub);margin:0;line-height:1.85;max-width:66em}
+dialog{padding:0;margin:auto;width:98vw;height:97vh;max-width:none;max-height:none;border:none;background:#121315;color:white;overflow:auto}
+dialog::backdrop{background:#000b}dialog img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}dialog img.zoom{width:auto;height:auto;max-width:none;cursor:zoom-out}
+dialog button{position:fixed;right:3vw;top:4vh;background:#202125ea;color:#fff;padding:5px 16px;border-radius:20px;z-index:2;font-size:12px}
+@media(max-width:900px){body{grid-template-columns:183px minmax(0,1fr)}aside{padding:14px 7px}header span{display:none}.stage.both{grid-template-columns:minmax(0,1fr)}.figure{height:46vw}.bar{gap:6px}main{padding:16px}nav button{padding:6px}.tools{gap:4px}}
+@media(max-width:620px){body{display:block}aside{gap:10px;padding-bottom:8px}nav{display:flex;overflow:auto}nav button{flex:none;padding-inline:10px}nav small,footer{display:none}nav strong,nav span{grid-column:span 2}.figure{height:56vw}header span{display:inline}h1{width:100%}}
+</style>
+<aside>
+<header><img src="../../src-tauri/icons/128x128.png" alt=""><b>HuiStack</b><span>界面参考</span></header>
+<nav aria-label="参考产品"></nav>
+<footer>← → 切换参考<br>点击图片放大 · Esc 返回<br><br>官方图片需联网加载<br>本地截图来自当前分支</footer>
+</aside>
+<main>
+<div class="bar"><h1></h1>
+<div class="switch" role="group" aria-label="对照方式">
+<button>官方参考</button><button>当前 HuiStack</button><button>并排对照</button>
+</div></div>
+<div class="tools"><div class="choices"></div><a id="source" target="_blank" rel="noopener noreferrer">查看官方出处 ↗</a></div>
+<section class="stage"></section>
+<div class="credits"><span id="caption"></span><a id="original" target="_blank" rel="noopener noreferrer">打开官方原图 ↗</a></div>
+<article aria-live="polite"><h2></h2><p></p></article>
+</main>
+<dialog aria-label="放大图片"><button>关闭　Esc</button><img alt=""></dialog>
+<script>
+const refs = [
+  {
+    "product": "Linear",
+    "theme": "空间与层次",
+    "section": "浅色三栏",
+    "title": "把侧栏、列表和正文做成三个清楚的阅读层次。",
+    "idea": "第一版在顶栏、导航、文件列表和按钮上同时使用强调色。新版让选中行靠浅灰底定位，把高亮留给键盘焦点和主要操作。",
+    "own": "native-diff",
+    "source": "https://linear.app/now/how-we-redesigned-the-linear-ui",
+    "figs": [
+      [
+        "https://webassets.linear.app/images/ornj730p/production/900ab5bbf41d4245dcd32122b80ed523c5a00e2f-2352x1344.png?auto=format&dpr=2&q=95",
+        "浅色"
+      ],
+      [
+        "https://webassets.linear.app/images/ornj730p/production/fbe1a0ae325c93e6ae1c9ec94a63607940408e05-2352x1344.png?auto=format&dpr=2&q=95",
+        "深色"
+      ],
+      [
+        "https://webassets.linear.app/images/ornj730p/production/73b5bcd3d1d73d0b15322d5cbb57c0aae7ff7b5f-2352x1380.png?auto=format&dpr=2&q=95",
+        "导航分区"
+      ]
+    ]
+  },
+  {
+    "product": "Linear",
+    "theme": "视觉减噪",
+    "section": "侧栏和边框",
+    "title": "先看左侧两个版本的图标、文字与行距。",
+    "idea": "左侧导航和仓库树共用一块中性底色。图标与文字保持同一明度，取消重复指示条，列表靠对齐和分组间距组织。",
+    "own": "native-home",
+    "source": "https://linear.app/now/behind-the-latest-design-refresh",
+    "figs": [
+      [
+        "https://webassets.linear.app/images/ornj730p/production/b6d6be14c96978b10553cfb9205be1065087e793-3904x2720.png?auto=format&dpr=2&q=95",
+        "侧栏"
+      ],
+      [
+        "https://webassets.linear.app/images/ornj730p/production/67561baa677fbc429d94edd080e95aecabb6bae2-3904x2720.png?auto=format&dpr=2&q=95",
+        "边框"
+      ],
+      [
+        "https://webassets.linear.app/images/ornj730p/production/51c8d03e31853bae9491d8ac5f05bdf1d7921236-3904x2160.png?auto=format&dpr=2&q=95",
+        "标签栏"
+      ]
+    ]
+  },
+  {
+    "product": "Zed",
+    "theme": "Diff 与提交",
+    "section": "编辑器式工作区",
+    "title": "让人第一眼看到修改的代码。",
+    "idea": "把文件名、路径、增删统计和全屏收进一行。减少代码上方的工具条，未选中文件的操作只在悬停或聚焦时显示，红绿标记留给改动。",
+    "own": "dark",
+    "source": "https://zed.dev/git",
+    "figs": [
+      [
+        "https://zed.dev/cdn-cgi/image/width=2048,quality=75,format=auto/img/git/features-img.webp",
+        "Git 面板"
+      ]
+    ]
+  },
+  {
+    "product": "Tower",
+    "theme": "Windows 三栏",
+    "section": "桌面工具栏",
+    "title": "看同一条水平基线如何贯穿三个窗格。",
+    "idea": "仓库、文件和 Diff 标题对齐。高频工具用等宽图标位和清晰的分组，低频操作收到同一个菜单，避免在每列重复摆放搜索框。",
+    "own": "native-diff",
+    "source": "https://www.git-tower.com/",
+    "figs": [
+      [
+        "https://www.git-tower.com/_astro/hero_screenshot.BhmYCwW9_Z1Ym7eY.avif",
+        "Windows"
+      ]
+    ]
+  },
+  {
+    "product": "GitHub Desktop",
+    "theme": "提交区",
+    "section": "提交操作层级",
+    "title": "文件选择和提交消息保持在同一侧。",
+    "idea": "文件状态只保留一处标记。提交范围放在编辑框旁边，底部只保留一个明确的主按钮。Git 暂存与 SVN 勾选继续分开。",
+    "own": "native-svn",
+    "source": "https://github.com/apps/desktop",
+    "figs": [
+      [
+        "https://images.ctfassets.net/8aevphvgewt8/3m1LMhekpQUyS0t2CzhCWF/8bc214fc510eeaa79504d9daa192bf6c/desktop-hero-bottom.webp?fm=webp",
+        "变更与提交"
+      ]
+    ]
+  },
+  {
+    "product": "SourceGit",
+    "theme": "提交历史",
+    "section": "高密度历史",
+    "title": "用细线和固定列把大量提交排得有序。",
+    "idea": "时间、作者和短哈希各占稳定的位置。颜色可用于指示分支或当前提交，长说明只在详情区完整展开。",
+    "own": "native-history",
+    "source": "https://sourcegit-scm.github.io/",
+    "figs": [
+      [
+        "https://sourcegit-scm.github.io/images/theme_light.png",
+        "浅色"
+      ],
+      [
+        "https://sourcegit-scm.github.io/images/theme_dark.png",
+        "深色"
+      ]
+    ]
+  },
+  {
+    "product": "Raycast",
+    "theme": "快速查找",
+    "section": "键盘命令面板",
+    "title": "输入框和结果放在同一块表面上。",
+    "idea": "只突出当前命中项。快捷键靠右对齐，命令来源和仓库路径降一级显示。深色背景配柔和描边，阴影只给悬浮层。",
+    "own": "native-palette",
+    "source": "https://www.raycast.com/core-features/quicklinks",
+    "figs": [
+      [
+        "https://www.raycast.com/_next/image?q=100&url=%2Fuploads%2F2e0cc18433fb8be6dc1095f3380e2e7b7f33f167-1920x1202.png&w=3840",
+        "命令与操作"
+      ],
+      [
+        "https://www.raycast.com/_next/image?q=100&url=%2Fuploads%2F587573214b8451b1db7e4d8bf333fcd0c7e1cde1-1920x703.png&w=3840",
+        "搜索"
+      ]
+    ]
+  },
+  {
+    "product": "Fork",
+    "theme": "文件对比",
+    "section": "文件与历史",
+    "title": "对照查看文件列表、Diff 与历史之间的宽度分配。",
+    "idea": "给 Diff 留出足够宽度。状态和行号贴着代码显示，缩放后先收起次要文字，保留文件名、修改内容和主操作。",
+    "own": "native-diff",
+    "source": "https://www.fork.dev/",
+    "figs": [
+      [
+        "https://www.fork.dev/images/carousel/carousel_commitviewWin1.jpg",
+        "工作副本"
+      ],
+      [
+        "https://www.fork.dev/images/carousel/carousel_commitviewWin2.jpg",
+        "并排 Diff"
+      ],
+      [
+        "https://www.fork.dev/images/carousel/carousel_mainWin.jpg",
+        "历史"
+      ]
+    ]
+  }
+];
+const $ = selector=>document.querySelector(selector);
+let selected=0,variant=0,mode=0;
+function list(container,items,action){
+  container.replaceChildren();
+  items.forEach((item,i)=>{
+    const b=document.createElement("button");
+    b.innerHTML=item;
+    b.onclick=()=>action(i);
+    container.append(b);
+  });
+}
+function setCurrent(selector,current){
+  document.querySelectorAll(selector+" button").forEach((element,i)=>element.setAttribute("aria-pressed",String(i===current)));
+}
+function select(i){
+  selected=(i+refs.length)%refs.length;
+  variant=0;
+  mode=mode===1?0:mode;
+  history.replaceState(null,"","#"+(selected+1));
+  render();
+}
+list($("nav"),refs.map((item,i)=>"<small>0"+(i+1)+"</small><strong>"+item.product+"</strong><span>"+item.theme+"</span>"),select);
+document.querySelectorAll(".switch button").forEach((element,i)=>element.onclick=()=>{mode=i;render();});
+function figure(src,label){
+  const fig=document.createElement("figure");
+  const button=document.createElement("button");
+  const img=new Image();
+  const foot=document.createElement("figcaption");
+  button.className="figure";
+  button.title="放大查看";
+  img.alt=label;
+  img.referrerPolicy="no-referrer";
+  img.onerror=()=>{button.textContent="图片暂时无法加载，请从官方出处查看";};
+  img.src=src;
+  button.append(img);
+  button.onclick=()=>{
+    if(!img.naturalWidth)return;
+    const big=$("dialog img");
+    big.src=src;
+    big.alt=label;
+    big.className="";
+    $("dialog").showModal();
+  };
+  fig.append(button);
+  if(mode===2){foot.textContent=label;fig.append(foot);}
+  $(".stage").append(fig);
+}
+function render(){
+  const item=refs[selected], [url,label]=item.figs[variant];
+  setCurrent("nav",selected);
+  setCurrent(".switch",mode);
+  $("h1").innerHTML=item.product+"<span>"+item.section+"</span>";
+  $("h2").textContent=item.title;
+  $("article p").textContent=item.idea;
+  $("#source").href=item.source;
+  $("#original").href=url;
+  $(".stage").replaceChildren();
+  $(".stage").classList.toggle("both",mode===2);
+  list($(".choices"),item.figs.map(f=>f[1]),i=>{variant=i;render()});
+  $(".choices").style.visibility=mode===1?"hidden":"visible";
+  setCurrent(".choices",variant);
+  if(mode!==1)figure(url,item.product+" · "+label);
+  if(mode!==0)figure(item.own+".png","HuiStack · 当前开发版本");
+  $("#caption").textContent=mode===1?"本地实测截图":mode===2?"左侧或上方为官方参考，右侧或下方为当前分支。":"图片来自 "+item.product+" 官方网站";
+}
+$("dialog button").onclick=()=>$("dialog").close();
+$("dialog img").onclick=e=>e.currentTarget.classList.toggle("zoom");
+document.addEventListener("keydown",e=>{
+  if($("dialog").open)return;
+  if(["ArrowLeft","ArrowRight"].includes(e.key)){
+    e.preventDefault();select(selected+(e.key==="ArrowLeft"?-1:1));
+    $("nav button[aria-pressed=true]").scrollIntoView({block:"nearest"});
+  }
+});
+const initial=Number(location.hash.slice(1))-1;
+selected=refs[initial]?initial:0;
+render();
+</script>
+</html>

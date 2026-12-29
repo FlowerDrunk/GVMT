@@ -350,13 +350,14 @@ textarea {
       transform 120ms ease;
   }
 
-  button:hover:not(:disabled) {
+  /* In the modern workspace the containing row owns the hover background. */
+  button:hover:not(:disabled, :where(.wb button:not(.wb-page *), .wb-palette button)) {
     border-color: var(--button-default-hover-border);
     background: var(--button-default-hover-bg);
     color: var(--button-default-hover-color);
   }
 
-  button:active:not(:disabled) {
+  button:active:not(:disabled, :where(.wb button:not(.wb-page *), .wb-palette button)) {
     border-color: var(--button-default-active-border);
     background: var(--button-default-active-bg);
     transform: translateY(1px);
@@ -4730,49 +4731,65 @@ textarea:focus {
 
 .theme-preset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 8px;
-  padding-bottom: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 7px;
+  padding-bottom: 4px;
 }
 
 .theme-preset-card {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  border: 2px solid var(--line);
-  border-radius: var(--radius-md);
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   background: var(--surface);
+  color: var(--text-soft);
   cursor: pointer;
-  transition: border-color 120ms ease, transform 100ms ease;
-  min-height: 0;
-  padding: 0;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .theme-preset-swatch {
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px) 0 0;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
 }
 
 .theme-preset-label {
-  font-size: 10px;
-  color: var(--muted);
-  padding: 0 4px 6px;
-  line-height: 1.25;
-  text-align: center;
-  white-space: normal;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .theme-preset-card:hover {
-  border-color: var(--accent);
-  transform: scale(1.05);
+  border-color: var(--accent-border);
+  background: var(--hover-bg);
 }
 
 .theme-preset-card.active {
+  color: var(--text);
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-ring);
+  background: var(--accent-soft);
 }
+
+.theme-preset-card.active::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid var(--accent);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+  margin-left: auto;
+  flex: none;
+}
+
+.saved-theme-option { position: relative; min-width: 0; }
+.saved-theme-option > .theme-preset-card { width: 100%; }
 
 .theme-preset-custom {
   border-style: dashed;
@@ -4994,8 +5011,8 @@ textarea:focus {
   z-index: 1;
 }
 
-.theme-preset-card:hover .theme-preset-card-delete,
-.theme-preset-card:focus-within .theme-preset-card-delete {
+.saved-theme-option:hover .theme-preset-card-delete,
+.saved-theme-option:focus-within .theme-preset-card-delete {
   opacity: 1;
 }
 
@@ -6911,13 +6928,23 @@ button.is-loading::after {
 
 .layout-choice-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
 }
 
+.layout-choice .layout-icon {
+  width: 36px;
+  grid-row: span 2;
+  align-self: center;
+}
+
+.layout-choice.active .layout-icon { color: var(--accent); }
+
 .layout-choice {
   display: grid;
-  gap: 3px;
+  grid-template-columns: auto minmax(0,1fr);
+  align-content: center;
+  gap: 3px 10px;
   text-align: left;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -6936,7 +6963,7 @@ button.is-loading::after {
 
 .layout-choice small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.3;
 }
 

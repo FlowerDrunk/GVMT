@@ -15,10 +15,8 @@
         background: #faf7f2;
         font-family: var(--font-ui, "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif);
       }
-      @media (prefers-color-scheme: dark) {
-        body { background: #121212; }
-        .splash-title { color: #f8f9fa !important; }
-      }
+      html[data-theme-resolved="dark"] .splash { background: #121212; }
+      html[data-theme-resolved="dark"] .splash-title { color: #f8f9fa; }
       .splash {
         display: grid;
         place-items: center;
@@ -60,9 +58,7 @@
             ? "dark"
             : "light";
         document.documentElement.setAttribute("data-theme-resolved", resolved);
-        if (resolved === "dark") {
-          document.body.style.background = "#121212";
-        }
+
       })();
     </script>
   </head>

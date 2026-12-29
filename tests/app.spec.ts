@@ -392,14 +392,16 @@ test("新增仓库入口在侧栏顶部并通过弹窗完成", async ({ page }) 
   await expect(dialog).toBeHidden();
 });
 
-test("两种布局可切换，侧栏可从面板头部折叠", async ({ page }) => {
+test("三种布局可切换，侧栏可从面板头部折叠", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".app-shell")).toHaveAttribute("data-layout", "flat");
 
   const themeButton = page.locator(".rail-nav button").filter({ has: page.locator("circle") });
   await themeButton.click();
   const dialog = page.locator(".theme-dialog");
-  await expect(dialog.locator(".layout-choice")).toHaveCount(2);
+  await expect(dialog.locator(".layout-choice")).toHaveCount(3);
+  await dialog.getByRole("button", { name: /现代工作台/ }).click();
+  await expect(page.locator(".wb")).toHaveAttribute("data-layout", "modern");
   await dialog.getByRole("button", { name: "任务流" }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute("data-layout", "mission");
   await dialog.getByRole("button", { name: "极简" }).click();

@@ -1,0 +1,273 @@
+.wb [role="separator"].wb-divider:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* Command palette */
+[role="dialog"].wb-dialog.wb-palette {
+  max-width: 580px;
+  height: min(462px, 82vh);
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.wb-dialog.wb-palette .wb-palette-head,
+.wb-dialog.wb-palette .wb-palette-keys {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+.wb-dialog.wb-palette .wb-palette-head {
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-dialog.wb-palette .wb-palette-head:focus-within {
+  border-color: var(--accent-border);
+}
+.wb-dialog.wb-palette .wb-search {
+  flex: 1;
+  height: 51px;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  font-size: 15px;
+}
+.wb-dialog.wb-palette .wb-search svg {
+  width: 18px;
+  height: 18px;
+  color: var(--wb-accent);
+}
+.wb-dialog.wb-palette button.wb-close-find {
+  padding: 6px;
+  width: auto;
+  color: var(--muted);
+}
+.wb-dialog.wb-palette .wb-scroll {
+  padding: 7px;
+  scroll-padding: 7px;
+}
+.wb-dialog.wb-palette .wb-scroll [role="option"] {
+  justify-content: flex-start;
+  padding: 0 10px;
+  gap: 10px;
+  height: 35px;
+}
+.wb-dialog.wb-palette .wb-scroll [role="option"]:not([aria-selected="true"]) > svg {
+  color: var(--muted);
+}
+.wb-dialog.wb-palette .wb-scroll strong {
+  flex: none;
+  max-width: 60%;
+  font-weight: 550;
+}
+.wb-dialog.wb-palette .wb-scroll [data-kind="repo"] + [data-kind="command"] {
+  margin-top: 9px;
+  position: relative;
+}
+.wb-dialog.wb-palette .wb-scroll [data-kind="repo"] + [data-kind="command"]::before {
+  content: "";
+  position: absolute;
+  inset: -5px 8px auto;
+  border-top: 1px solid var(--line);
+}
+.wb-dialog.wb-palette .wb-scroll :is(small, kbd) {
+  margin-left: auto;
+}
+.wb-dialog.wb-palette .wb-scroll [aria-selected="false"] .wb-return {
+  visibility: hidden;
+}
+.wb-dialog.wb-palette .wb-no-options {
+  text-align: center;
+  padding: 36px;
+  color: var(--muted);
+}
+.wb-dialog.wb-palette .wb-palette-keys {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.wb-palette-keys span:first-child {
+  margin-right: auto;
+}
+.wb-dialog.wb-palette kbd {
+  color: var(--text-soft);
+  font: 11px/16px var(--font-mono);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+}
+
+/* Task center */
+.wb .wb-tasks .wb-taskbar {
+  gap: 14px;
+  height: 28px;
+  color: var(--text-soft);
+  padding: 0 12px;
+}
+.wb .wb-taskbar strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 12px;
+  border-right: 1px solid var(--line-strong);
+  font-weight: 550;
+  line-height: 15px;
+}
+.wb .wb-taskbar[aria-expanded="true"] strong {
+  color: var(--wb-accent);
+}
+.wb .wb-tasks .wb-taskbar span.wb-ellipsis {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+}
+.wb .wb-tasks .wb-taskbar span.wb-phase {
+  flex: none;
+  margin: 0;
+}
+.wb .wb-tasks .wb-phase,
+.wb .wb-tasks .wb-log-toolbar button,
+.wb .wb-tasks .wb-task .wb-cancel-task {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  margin: 0;
+  color: var(--wb-accent);
+}
+.wb .wb-tasks .wb-phase[data-phase="已完成"] {
+  color: var(--wb-positive);
+}
+.wb .wb-tasks .wb-phase[data-phase="失败"] {
+  color: var(--wb-danger);
+}
+.wb .wb-tasks .wb-phase:is([data-phase="排队中"], [data-phase="已取消"]) {
+  color: var(--muted);
+}
+.wb .wb-tasks time {
+  color: var(--muted);
+  font: 12px/1.5 var(--font-mono);
+  text-align: right;
+  overflow: hidden;
+}
+.wb .wb-task-filter,
+.wb .wb-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  color: var(--muted);
+}
+.wb .wb-task-filter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-block: 1px solid var(--line);
+}
+.wb .wb-task-filter button,
+.wb .wb-log-toolbar button,
+.wb .wb-task .wb-cancel-task {
+  border-radius: var(--radius-xs);
+  padding: 3px 7px;
+  flex: none;
+}
+.wb .wb-task-filter button:hover,
+.wb .wb-log-toolbar button:hover,
+.wb .wb-task .wb-cancel-task:hover {
+  background: var(--hover-bg);
+}
+.wb .wb-task-filter button[aria-pressed="true"] {
+  color: var(--wb-accent);
+  background: var(--wb-selected);
+  font-weight: 600;
+}
+.wb .wb-task-filter button span {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.wb .wb-task-filter .wb-search {
+  height: 24px;
+  width: clamp(160px, 20vw, 290px);
+  margin-left: auto;
+  font-size: 12px;
+}
+.wb .wb-no-tasks {
+  color: var(--muted);
+  padding: 8px 14px;
+}
+.wb .wb-no-tasks button {
+  margin-left: 6px;
+}
+.wb .wb-tasks .wb-tasklist {
+  scroll-padding-top: 35px;
+}
+.wb .wb-tasklist .wb-task {
+  align-items: flex-start;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 3px 12px;
+}
+.wb .wb-tasklist .wb-task summary {
+  display: grid;
+  grid-template-columns: 14px 90px minmax(120px, 19vw) minmax(88px, 12vw) minmax(0, 1fr) 64px;
+  min-height: 25px;
+  border-radius: var(--radius-xs);
+}
+.wb .wb-tasklist .wb-task summary::before {
+  content: none;
+}
+.wb .wb-tasklist .wb-task summary :is(.wb-disclosure, .wb-step) {
+  color: var(--muted);
+}
+.wb .wb-tasklist .wb-task details[open] .wb-disclosure {
+  transform: rotate(90deg);
+}
+.wb .wb-tasklist .wb-task details[open] {
+  color: var(--wb-accent);
+}
+.wb .wb-task .wb-log {
+  margin: 4px 0 5px 24px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+}
+.wb .wb-log-toolbar {
+  padding: 2px 8px;
+}
+.wb .wb-tasks .wb-log-toolbar button {
+  margin-left: auto;
+}
+.wb .wb-tasklist .wb-task pre {
+  margin: 0;
+  user-select: text;
+}
+@media (max-width: 960px) {
+  .wb .wb-tasklist .wb-task summary {
+    gap: 6px;
+  }
+  .wb .wb-task-filter {
+    gap: 3px;
+  }
+}
+@media (max-height: 620px) {
+  .wb .wb-tasks .wb-tasklist {
+    max-height: 22vh;
+  }
+  .wb .wb-tasks .wb-tasklist:has(details[open]) {
+    max-height: 30vh;
+  }
+  .wb-dialog.wb-palette .wb-search {
+    height: 44px;
+  }
+  .wb-dialog.wb-palette .wb-scroll [role="option"] {
+    height: 32px;
+  }
+}

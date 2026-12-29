@@ -1,0 +1,166 @@
+/* Keep the shared review components compact only inside the modern workbench. */
+.wb .wb-page {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.wb-page :is(.quality-review-card, .quality-review-body, .github-section) {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  animation: none;
+  overflow: visible;
+}
+.wb-page .commit-hook-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 8px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-page .commit-hook-summary span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.wb-page .review-card-header {
+  padding: 6px 8px;
+}
+.wb-page .review-card-title {
+  font-size: 13px;
+}
+.wb-page .review-card-toggle[aria-expanded="true"] .review-card-summary,
+.wb-page .quality-toolbar-spacer {
+  display: none;
+}
+.wb-page .quality-review-body {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.wb-page :is(.quality-overview, .quality-toolbar) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.wb-page .quality-overview-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+}
+.wb-page .quality-overview-item strong {
+  font-size: 14px;
+}
+.wb-page
+  :is(.quality-overview-item span, .quality-script-empty, .qsi-head strong, .qsi-command, .qsi-actions button) {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.wb-page .quality-script-list {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.wb-page .quality-script-empty {
+  background: none;
+  border: none;
+  padding: 16px 8px;
+}
+.wb-page .quality-script-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.wb-page .quality-script-item:hover {
+  background: var(--surface-soft);
+}
+.wb-page :is(.qsi-status-badge, .qsi-shell, .qsi-meta, .qsi-disabled) {
+  font-size: 11px;
+  border-radius: 4px;
+}
+.wb-page .qsi-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  flex-wrap: wrap;
+}
+.wb-page .qsi-log {
+  max-height: min(35vh, 360px);
+  font-size: 12px;
+}
+.wb-page .github-section > .section-kicker:first-child {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+.wb-page .github-section .metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 6px 0;
+}
+.wb-page .github-section .metadata > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+.wb-page .github-section :is(.github-actions-row, .github-create-pr-entry) {
+  margin: 6px 8px 4px 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  vertical-align: middle;
+}
+.wb-page .github-empty p {
+  margin: 4px 0 8px;
+}
+.wb-page .github-list-title {
+  margin: 14px 0 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border-block: 1px solid var(--line);
+}
+.wb-page :is(.github-pr-item, .github-run-item) {
+  padding: 7px 8px;
+  gap: 10px;
+}
+.wb-page .github-run-item .github-run-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.wb-page .github-run-status small {
+  max-width: none;
+  color: var(--muted);
+}
+.wb-page .github-run-item small {
+  max-width: 44%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wb-page .github-run-status.success {
+  color: var(--success);
+}
+.wb-page .github-run-status.failure,
+.wb-page [role="alert"] {
+  color: var(--wb-danger);
+}
+@container (max-width: 530px) {
+  .wb-page .quality-review-body,
+  .wb-page .quality-script-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-page .qsi-actions {
+    grid-area: auto;
+    justify-content: flex-start;
+  }
+}

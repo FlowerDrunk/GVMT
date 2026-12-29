@@ -9,7 +9,7 @@ interface UseCommitOptions {
 
 export function useCommit({ selectedRepository, changedFiles }: UseCommitOptions) {
   const commitMessageRef = useRef("");
-  const [pushAfterCommit, setPushAfterCommit] = useState(true);
+  const [pushAfterCommit, setPushAfterCommit] = useState(false);
   const [selectedCommitKeys, setSelectedCommitKeys] = useState<Set<string>>(new Set());
   const [isCommitLoading, setIsCommitLoading] = useState(false);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
@@ -83,6 +83,7 @@ export function useCommit({ selectedRepository, changedFiles }: UseCommitOptions
 
   function resetCommitState() {
     commitMessageRef.current = "";
+    setPushAfterCommit(false);
     setSelectedCommitKeys(new Set());
     setIsCommitLoading(false);
     setIsCommitDialogOpen(false);

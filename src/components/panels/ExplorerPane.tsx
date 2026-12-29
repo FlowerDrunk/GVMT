@@ -8,7 +8,14 @@ import { ContextMenu, ContextMenuItem } from "../shared/ContextMenu";
 import { Button } from "../ui/button";
 import { Modal, ModalHeading } from "../shared/Modal";
 
+export interface ExplorerActions {
+  add: () => void;
+  edit: (repository: Repository) => void;
+  tags: (repository: Repository) => void;
+}
+
 interface ExplorerPaneProps {
+  renderTree?: (actions: ExplorerActions) => React.ReactNode;
   path: string;
   onPathChange: (path: string) => void;
   isLoading: boolean;
@@ -31,6 +38,7 @@ interface ExplorerPaneProps {
 }
 
 export function ExplorerPane({
+  renderTree,
   path,
   onPathChange,
   isLoading,
@@ -285,13 +293,18 @@ export function ExplorerPane({
     }
   }
 
+  const Container = renderTree ? "div" : "aside";
   return (
-    <aside
-      className={`explorer-pane${isDragOver ? " drag-over" : ""}`}
+    <Container
+      className={renderTree ? "wb-host" : `explorer-pane${isDragOver ? " drag-over" : ""}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {renderTree ? renderTree({
+        add: () => { setAddError(null); setIsAddDialogOpen(true); },
+        edit: openEditDialog, tags: openTagDialog,
+      }) : <>
       <header className="pane-header">
         <div>
           <h1>{t("explorer.repoList")}</h1>
@@ -438,6 +451,7 @@ export function ExplorerPane({
         </div>
 
       </section>
+      </>}
 
       <Modal
         open={isAddDialogOpen}
@@ -591,6 +605,6 @@ export function ExplorerPane({
           </div>
         </Modal>
       ) : null}
-    </aside>
+    </Container>
   );
 }

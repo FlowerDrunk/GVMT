@@ -74,6 +74,8 @@ pub fn run() {
             commands::save_commit_hooks,
             commands::save_quality_script,
             commands::set_native_titlebar_theme,
+            commands::get_git_index,
+            commands::set_git_staging,
             commands::stage_all_files,
             commands::test_hook_script,
             commands::svn_remote_cat,

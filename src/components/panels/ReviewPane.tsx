@@ -21,6 +21,9 @@ import { ThemedSelect } from "../shared/ThemedSelect";
 
 interface ReviewPaneProps {
   selectedRepository: Repository | undefined;
+  busy?: boolean;
+  onScriptsChanged?: () => void;
+  trackRun?: <T extends QualityScriptResult | QualityScriptResult[]>(action: () => Promise<T>) => Promise<T>;
   t: Translator;
 }
 
@@ -99,7 +102,17 @@ function formatTimestamp(value: string): string {
 
 // ── Quality Scripts Card ────────────────────────────────────────────────
 
-function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
+export function QualityScriptsCard(props: ReviewPaneProps) {
+  return <RepositoryScripts key={props.selectedRepository?.id} {...props} />;
+}
+
+function RepositoryScripts({ selectedRepository, t, trackRun, busy, onScriptsChanged }: ReviewPaneProps) {
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [editorError, setEditorError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const loadId = useRef(0);
+  const scriptIds = useRef(new Set<number>());
   const [scripts, setScripts] = useState<QualityScript[]>([]);
   const [results, setResults] = useState<Partial<Record<number, QualityScriptResult>>>({});
   const [liveLogs, setLiveLogs] = useState<Partial<Record<number, string[]>>>({});
@@ -116,21 +129,27 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
   const [showTemplates, setShowTemplates] = useState(false);
 
   const loadScripts = useCallback(async () => {
-    if (!selectedRepository) { setScripts([]); return; }
+    if (!selectedRepository) { setLoading(false); return; }
+    const id = ++loadId.current;
+    setLoading(true);
+    setLoadError("");
     try {
       const data = await getQualityScripts(selectedRepository.id);
-      setScripts(Array.isArray(data) ? data : []);
-    } catch { /* ignore */ }
+      if (id !== loadId.current) return;
+      const scripts = Array.isArray(data) ? data : [];
+      scriptIds.current = new Set(scripts.map(script => script.id));
+      setScripts(scripts);
+    } catch (error) {
+      if (id === loadId.current) setLoadError(String(error));
+    } finally {
+      if (id === loadId.current) setLoading(false);
+    }
   }, [selectedRepository?.id]);
 
-  useEffect(() => { void loadScripts(); }, [loadScripts]);
-
+  // A job can finish while the user is viewing another repository.
   useEffect(() => {
-    setResults({});
-    setLiveLogs({});
-    setOpenLogIds(new Set());
-    finishedRunsRef.current.clear();
-  }, [selectedRepository?.id]);
+    if (!busy || !scriptIds.current.size) void loadScripts();
+  }, [loadScripts, busy]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -140,7 +159,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
       .then(({ listen }) =>
         listen<QualityScriptOutputEvent>("quality-script-output", (event) => {
           const { scriptId, line } = event.payload;
-          if (finishedRunsRef.current.has(scriptId)) return;
+          if (disposed || !scriptIds.current.has(scriptId) || finishedRunsRef.current.has(scriptId)) return;
           setLiveLogs((current) => {
             const next = [...(current[scriptId] ?? []), line];
             return { ...current, [scriptId]: next.length > 5000 ? next.slice(-5000) : next };
@@ -186,7 +205,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
     openLog(id);
     setCardOpen(true);
     try {
-      const result = await runQualityScript(id);
+      const result = await (trackRun ? trackRun(() => runQualityScript(id)) : runQualityScript(id));
       setResults((r) => ({ ...r, [id]: result }));
       fillOutputFromResult(id, result.output);
     } catch (error) {
@@ -196,7 +215,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
       setLiveLogs((current) => ({ ...current, [id]: [message] }));
     }
     setRunningIds((s) => { const next = new Set(s); next.delete(id); return next; });
-    void loadScripts();
+    if (!trackRun) void loadScripts();
   }
 
   async function handleRunAll() {
@@ -216,7 +235,8 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
     });
     setCardOpen(true);
     try {
-      const allResults = await runAllQualityScripts(selectedRepository.id);
+      const run = () => runAllQualityScripts(selectedRepository.id);
+      const allResults = await (trackRun ? trackRun(run) : run());
       for (const r of allResults) {
         setResults((prev) => ({ ...prev, [r.scriptId]: r }));
         fillOutputFromResult(r.scriptId, r.output);
@@ -230,7 +250,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
       }
     }
     setRunningIds(new Set());
-    void loadScripts();
+    if (!trackRun) void loadScripts();
   }
 
   function startAdd() {
@@ -240,6 +260,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
     setDraftScript("");
     setDraftEnabled(true);
     setShowTemplates(false);
+    setEditorError("");
     setEditorOpen(true);
   }
 
@@ -250,41 +271,45 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
     setDraftScript(script.script);
     setDraftEnabled(script.enabled);
     setShowTemplates(false);
+    setEditorError("");
     setEditorOpen(true);
   }
 
   function closeEditor() {
+    if (saving) return;
     setEditorOpen(false);
     setEditingScript(null);
     setShowTemplates(false);
   }
 
-  async function handleSaveEdit() {
-    if (!selectedRepository || !draftName.trim()) return;
-    await saveQualityScript({
-      id: editingScript?.id,
-      repositoryId: selectedRepository.id,
-      name: draftName.trim(),
-      enabled: draftEnabled,
-      shell: draftShell,
-      script: draftScript,
-    });
-    closeEditor();
-    void loadScripts();
-  }
-
-  async function handleDelete(id: number) {
-    await deleteQualityScript(id);
-    setResults((current) => { const next = { ...current }; delete next[id]; return next; });
-    setLiveLogs((current) => { const next = { ...current }; delete next[id]; return next; });
-    void loadScripts();
-  }
-
-  async function handleDeleteEditing() {
-    if (!editingScript) return;
-    if (!window.confirm(t("review.deleteScriptConfirm"))) return;
-    await handleDelete(editingScript.id);
-    closeEditor();
+  async function updateScript(remove = false) {
+    if (!selectedRepository || saving || busy) return;
+    if (remove && (!editingScript || !window.confirm(t("review.deleteScriptConfirm")))) return;
+    setSaving(true);
+    setEditorError("");
+    try {
+      if (remove && editingScript) await deleteQualityScript(editingScript.id);
+      else await saveQualityScript({
+        id: editingScript?.id,
+        repositoryId: selectedRepository.id,
+        name: draftName.trim(),
+        enabled: draftEnabled,
+        shell: draftShell,
+        script: draftScript,
+      });
+      if (editingScript) {
+        const { id } = editingScript;
+        setResults((current) => { const next = { ...current }; delete next[id]; return next; });
+        setLiveLogs((current) => { const next = { ...current }; delete next[id]; return next; });
+      }
+      closeEditor();
+      onScriptsChanged?.();
+      void loadScripts();
+    } catch (error) {
+      setEditorError(String(error));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function applyTemplate(name: string, shell: "cmd" | "powershell", script: string) {
@@ -302,12 +327,13 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
   const enabledCount = scripts.filter((s) => s.enabled).length;
   const summary = scripts.length > 0 ? `${passCount} ${t("review.passed")} / ${failCount} ${t("review.failed")}` : null;
   const isRunningAll = runningIds.size > 0;
+  const blocked = busy || saving || loading || !!loadError || isRunningAll;
 
   return (
     <>
       <section className="review-card quality-review-card">
         <div className="review-card-header">
-          <button className="review-card-toggle" type="button" onClick={() => setCardOpen(!cardOpen)}>
+          <button className="review-card-toggle" type="button" aria-expanded={cardOpen} onClick={() => setCardOpen(!cardOpen)}>
             <span className="review-card-icon">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             </span>
@@ -347,21 +373,28 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
                 size="sm"
                 type="button"
                 onClick={handleRunAll}
-                disabled={!selectedRepository || enabledCount === 0 || isRunningAll}
+                disabled={!selectedRepository || enabledCount === 0 || blocked}
               >
                 {isRunningAll ? t("general.loading") : t("review.runAll")}
               </Button>
               <span className="quality-toolbar-spacer" />
-              <Button variant="secondary" size="sm" type="button" onClick={startAdd} disabled={!selectedRepository}>
+              <Button variant="secondary" size="sm" type="button" onClick={startAdd} disabled={!selectedRepository || blocked}>
                 + {t("review.addScript")}
               </Button>
             </div>
 
             <div className="quality-script-list">
-              {scripts.length === 0 ? (
+              {loadError ? (
+                <div className="quality-script-empty" role="alert">
+                  <p>{loadError}</p>
+                  <Button variant="secondary" size="sm" onClick={() => void loadScripts()}>{t("error.retry")}</Button>
+                </div>
+              ) : loading && !scripts.length ? (
+                <p role="status">{t("general.loading")}</p>
+              ) : scripts.length === 0 ? (
                 <div className="quality-script-empty">
                   <p>{selectedRepository ? t("review.noScripts") : t("review.notSelected")}</p>
-                  {selectedRepository ? (
+                  {selectedRepository && !trackRun ? (
                     <Button variant="secondary" size="sm" type="button" onClick={startAdd}>
                       {t("review.addScript")}
                     </Button>
@@ -379,13 +412,9 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
                       : status === "fail"
                         ? t("review.failed")
                         : t("review.neverRun");
-                  const duration = result?.durationMs ?? script.lastDurationMs;
-                  const savedOutput = result?.output ?? script.lastOutput ?? "";
-                  const logLines = liveLogs[script.id]?.length
-                    ? liveLogs[script.id]!
-                    : savedOutput
-                      ? savedOutput.split(/\r?\n/)
-                      : [];
+                  const duration = running ? null : result?.durationMs ?? script.lastDurationMs;
+                  const savedOutput = running ? "" : result?.output ?? script.lastOutput ?? "";
+                  const logLines = liveLogs[script.id] ?? (savedOutput ? savedOutput.split(/\r?\n/) : []);
                   const commandPreview = script.script.split(/\r?\n/)[0]?.trim() || "—";
                   return (
                     <article className={`quality-script-item ${status ?? "idle"} ${script.enabled ? "" : "disabled"}`} key={script.id}>
@@ -407,14 +436,14 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
                           size="sm"
                           type="button"
                           onClick={() => handleRun(script.id)}
-                          disabled={running || !script.enabled}
+                          disabled={blocked || !script.enabled}
                         >
                           {running ? t("general.loading") : t("review.run")}
                         </Button>
-                        <Button variant="secondary" size="sm" type="button" onClick={() => toggleLog(script.id)}>
+                        <Button variant="secondary" size="sm" type="button" aria-expanded={openLogIds.has(script.id)} onClick={() => toggleLog(script.id)}>
                           {openLogIds.has(script.id) ? t("review.hideLog") : t("review.viewLog")}
                         </Button>
-                        <Button variant="ghost" size="sm" type="button" onClick={() => startEdit(script)}>
+                        <Button variant="ghost" size="sm" type="button" disabled={blocked} onClick={() => startEdit(script)}>
                           {t("review.edit")}
                         </Button>
                       </div>
@@ -498,6 +527,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
               </div>
             ) : null}
             <textarea
+              aria-label={t("review.command")}
               value={draftScript}
               onChange={(event) => setDraftScript(event.target.value)}
               placeholder={t("review.scriptPlaceholder")}
@@ -505,9 +535,10 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
             />
           </div>
 
+          {editorError && <p role="alert" className="create-pr-error">{editorError}</p>}
           <div className="quality-editor-actions">
             {editingScript ? (
-              <Button variant="ghost" size="sm" type="button" className="quality-delete-btn" onClick={handleDeleteEditing}>
+              <Button variant="ghost" size="sm" type="button" className="quality-delete-btn" disabled={saving} onClick={() => void updateScript(true)}>
                 {t("review.deleteScript")}
               </Button>
             ) : null}
@@ -515,7 +546,7 @@ function QualityScriptsCard({ selectedRepository, t }: ReviewPaneProps) {
             <Button variant="secondary" size="sm" type="button" onClick={closeEditor}>
               {t("commit.cancel")}
             </Button>
-            <Button variant="default" size="sm" type="button" onClick={handleSaveEdit} disabled={!draftName.trim()}>
+            <Button variant="default" size="sm" type="button" onClick={() => void updateScript()} disabled={saving || !draftName.trim() || !draftScript.trim()}>
               {t("review.save")}
             </Button>
           </div>

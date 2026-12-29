@@ -14,6 +14,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 1420,
     strictPort: true,
+    // Cargo locks DLLs during desktop builds on Windows.
+    watch: { ignored: ["**/src-tauri/target/**"] },
   },
   build: {
     target: "es2021",

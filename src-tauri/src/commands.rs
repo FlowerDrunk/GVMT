@@ -46,6 +46,9 @@ pub async fn cancel_operation(repository_id: Option<i64>) -> Result<(), String> 
         Some(id) => svn::lock::kill_repository_process(id),
         None => svn::lock::kill_all_repository_processes(),
     };
+    if !killed && repository_id.is_some() {
+        return Err("该仓库当前没有可取消的 SVN 进程".into());
+    }
     if !killed {
         // 兼容：旧的流式实现仍登记在全局单槽里，按仓库查不到时回退到它。
         // 流式路径改用 run_svn_cancellable 后即可移除。
@@ -542,6 +545,8 @@ pub async fn update_all_repositories(app: AppHandle) -> Result<Vec<OpResult>, St
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteUpdateStatus {
+    pub ahead: Option<u64>,
+    pub behind: Option<u64>,
     pub has_updates: bool,
     pub details: Option<String>,
 }
@@ -556,8 +561,9 @@ pub async fn check_remote_updates(app: AppHandle, id: i64) -> Result<RemoteUpdat
         match repository.vcs_type.as_str() {
             "git" => {
                 let has_updates = git::git_has_remote_updates(&repository.path)?;
+                let (ahead, behind) = git::tracking_counts(&repository.path);
                 Ok(RemoteUpdateStatus {
-                    has_updates,
+                    ahead, behind, has_updates,
                     details: if has_updates {
                         Some("远端有新的提交".to_string())
                     } else {
@@ -568,7 +574,7 @@ pub async fn check_remote_updates(app: AppHandle, id: i64) -> Result<RemoteUpdat
             "svn" => {
                 let has_updates = svn::svn_has_remote_updates(&repository.path)?;
                 Ok(RemoteUpdateStatus {
-                    has_updates,
+                    ahead: None, behind: None, has_updates,
                     details: if has_updates {
                         Some("服务器端有新的提交".to_string())
                     } else {
@@ -580,8 +586,9 @@ pub async fn check_remote_updates(app: AppHandle, id: i64) -> Result<RemoteUpdat
                 let git_updates = git::git_has_remote_updates(&repository.path)?;
                 let svn_updates = svn::svn_has_remote_updates(&repository.path)?;
                 let has_updates = git_updates || svn_updates;
+                let (ahead, behind) = git::tracking_counts(&repository.path);
                 Ok(RemoteUpdateStatus {
-                    has_updates,
+                    ahead, behind, has_updates,
                     details: if has_updates {
                         let mut parts = Vec::new();
                         if git_updates { parts.push("Git"); }
@@ -593,7 +600,7 @@ pub async fn check_remote_updates(app: AppHandle, id: i64) -> Result<RemoteUpdat
                 })
             }
             _ => Ok(RemoteUpdateStatus {
-                has_updates: false,
+                ahead: None, behind: None, has_updates: false,
                 details: None,
             }),
         }
@@ -683,6 +690,9 @@ pub async fn get_repository_revision(app: AppHandle, id: i64) -> Result<Option<S
         let connection = db::open_database(&app)?;
         let repository = db::find_repository_by_id(&connection, id)?
             .ok_or_else(|| "未找到需要读取版本的仓库".to_string())?;
+        if matches!(repository.vcs_type.as_str(), "git" | "mixed") {
+            return crate::command_exec::run_command(["git", "-C", &repository.path, "rev-parse", "--abbrev-ref", "HEAD"]).map(Some);
+        }
         if repository.vcs_type != "svn" {
             return Ok(None);
         }
@@ -713,6 +723,21 @@ pub async fn get_repository_diff(
             file_browser::untracked_file_preview(&repository.path, &path)?
         } else {
             match input.vcs_type.as_str() {
+                "git" if input.staged.is_some() => {
+                    git::require_git_root(&repository.path)?;
+                    let mut args = vec!["-C".into(), repository.path.clone(), "--literal-pathspecs".into(),
+                        "-c".into(), "core.quotePath=false".into(), "diff".into(), "--no-color".into()];
+                    if input.staged == Some(true) { args.push("--cached".into()); }
+                    args.extend(["--".into(), path.clone()]);
+                    if input.staged == Some(true) && input.status == "renamed" {
+                        if let Some(old) = git::git_status_changes(&repository.path)?.into_iter()
+                            .find(|change| change.path == path).and_then(|change| change.original_path)
+                        {
+                            args.push(old);
+                        }
+                    }
+                    (run_command_args("git", &args)?, false, None)
+                }
                 "git" => (git::git_file_diff(&repository.path, &path)?, false, None),
                 "svn" => (svn::svn_file_diff(&repository.path, &path)?, false, None),
                 _ => {
@@ -754,6 +779,19 @@ pub async fn commit_repository(
         let connection = db::open_database(&app)?;
         let repository = db::find_repository_by_id(&connection, id)?
             .ok_or_else(|| "未找到需要提交的仓库".to_string())?;
+
+        if input.exact_scope {
+            let target = &input.files[0].vcs_type;
+            if input.push || !matches!(target.as_str(), "git" | "svn")
+                || (repository.vcs_type != "mixed" && &repository.vcs_type != target)
+                || input.files.iter().any(|f| &f.vcs_type != target)
+            {
+                return Err("请分别确认 Git 和 SVN 提交范围".into());
+            }
+            if target == "git" {
+                git::validate_index(&repository.path, input.index_tree.as_deref().ok_or("请重新预览暂存区")?, &input.files)?;
+            }
+        }
 
         // Execute pre-commit hook
         let hooks = db::get_commit_hooks(&connection, id)?;
@@ -812,12 +850,10 @@ pub async fn commit_repository(
             .collect::<Vec<_>>();
 
         if !git_files.is_empty() {
-            let git_results = git::git_commit_results(
-                &repository.path,
-                message,
-                input.push,
-                &git_files,
-            );
+            let git_results = match input.index_tree.as_deref() {
+                Some(tree) => vec![git::commit_index(&repository.path, message, tree, &git_files)?],
+                None => git::git_commit_results(&repository.path, message, input.push, &git_files),
+            };
             for r in &git_results {
                 let _ = app.emit("commit-step", r);
             }
@@ -827,7 +863,7 @@ pub async fn commit_repository(
             // 锁只覆盖真正的 svn 提交：pre-commit 钩子是用户脚本，可能长时间运行，
             // 不该让工作副本锁一直被占着。
             let _wc_lock = svn::lock::lock_work_copy(&repository.path);
-            let r = svn::svn_commit_result(&repository.path, message, &svn_files);
+            let r = svn::svn_commit_result(&repository.path, message, &svn_files, input.exact_scope);
             let _ = app.emit("commit-step", &r);
             results.push(r);
         }
@@ -924,7 +960,7 @@ pub async fn update_repository(app: AppHandle, id: i64, depth: Option<String>) -
         // 旧实现无条件调用，而它内部的 cleanup 会因并发持锁失败并删除 .svn，
         // 把每次 update 都变成一次潜在的全量重拉。
         if let Some(ref remote) = repository.remote_url {
-            if !remote.is_empty() {
+            if repository.vcs_type == "svn" && !remote.is_empty() {
                 svn::rebuild_svn_workdir(&repository.path, remote).ok();
             }
         }
@@ -985,6 +1021,25 @@ pub async fn retry_push(app: AppHandle, id: i64) -> Result<OpResult, String> {
 }
 
 // ── Stage / Unstage ───────────────────────────────────────────────────────
+
+fn git_root(app: &AppHandle, id: i64) -> Result<String, String> {
+    let connection = db::open_database(app)?;
+    let repo = db::find_repository_by_id(&connection, id)?.ok_or("未找到仓库")?;
+    if !matches!(repo.vcs_type.as_str(), "git" | "mixed") {
+        return Err("仅 Git 支持暂存操作".into());
+    }
+    Ok(repo.path)
+}
+
+#[tauri::command]
+pub async fn get_git_index(app: AppHandle, id: i64) -> Result<String, String> {
+    run_blocking(move || git::index_tree(&git_root(&app, id)?)).await
+}
+
+#[tauri::command]
+pub async fn set_git_staging(app: AppHandle, id: i64, paths: Vec<String>, staged: bool) -> Result<OpResult, String> {
+    run_blocking(move || git::set_staging(&git_root(&app, id)?, &paths, staged)).await
+}
 
 #[tauri::command]
 pub async fn stage_all_files(app: AppHandle, id: i64) -> Result<OpResult, String> {
@@ -1690,12 +1745,21 @@ pub async fn svn_resolve_accept(app: AppHandle, id: i64, path: String, accept: S
     .await
 }
 
+fn require_svn_only(repository: &Repository) -> Result<(), String> {
+    // Force cleanup removes ignored and unversioned files, including nested Git metadata.
+    if repository.vcs_type != "svn" || std::path::Path::new(&repository.path).join(".git").exists() {
+        return Err("强制更新仅适用于独立的 SVN 工作副本，不能用于混合仓库".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn svn_update_force(app: AppHandle, id: i64, depth: Option<String>) -> Result<OpResult, String> {
     run_blocking(move || {
         let connection = db::open_database(&app)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        require_svn_only(&repository)?;
         let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         if let Some(ref remote) = repository.remote_url {
             if !remote.is_empty() {
@@ -1722,6 +1786,7 @@ pub async fn svn_update_force_streaming_cmd(app: AppHandle, id: i64, depth: Opti
         let connection = db::open_database(&app_ref)?;
         let repository =
             db::find_repository_by_id(&connection, id)?.ok_or_else(|| "未找到仓库".to_string())?;
+        require_svn_only(&repository)?;
         let _wc_lock = svn::lock::lock_work_copy(&repository.path);
         if let Some(ref remote) = repository.remote_url {
             if !remote.is_empty() {

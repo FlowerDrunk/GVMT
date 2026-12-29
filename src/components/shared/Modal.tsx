@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import type { Translator } from "../../lib/i18n";
@@ -13,11 +13,26 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, labelledBy, className, children, preventBackdropClose }: ModalProps) {
+  // Controlled dialogs can be opened from a shortcut without a Radix DialogTrigger.
+  const origin = useRef<HTMLElement | null>(null);
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => {
       if (!nextOpen && !preventBackdropClose) onClose();
     }}>
-      <DialogContent className={className} aria-labelledby={labelledBy}>
+      <DialogContent
+        className={className}
+        aria-labelledby={labelledBy}
+        onOpenAutoFocus={() => {
+          origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          const previous = origin.current;
+          if (!previous?.isConnected || !previous.getClientRects().length || previous.matches(":disabled")) return;
+          if (document.querySelector('[role="dialog"][data-state="open"]') && !previous.closest('[role="dialog"][data-state="open"]')) return;
+          event.preventDefault();
+          previous.focus({ preventScroll: true });
+        }}
+      >
         {children}
       </DialogContent>
     </Dialog>
@@ -42,7 +57,7 @@ export function ModalHeading({
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <DialogTitle asChild>
-          <h3 id={titleId}>{title}</h3>
+          <h3><span id={titleId}>{title}</span></h3>
         </DialogTitle>
       </div>
       <Button variant="icon" onClick={onClose} title={t("ui.close")}>

@@ -51,8 +51,8 @@ export function useRepositories({ setStatus, setIsLoading, t }: UseRepositoriesO
       setRepositories(nextRepositories);
       if (nextRepositories.length === 0) {
         setSelectedId(null);
-      } else if (!selectedId || !nextRepositories.some((repository) => repository.id === selectedId)) {
-        setSelectedId(nextRepositories[0].id);
+      } else {
+        setSelectedId(current => nextRepositories.some(r => r.id === current) ? current : nextRepositories[0].id);
       }
       setStatus(t("status.reposLoaded", { count: nextRepositories.length }));
     } catch (error) {
@@ -92,6 +92,9 @@ export function useRepositories({ setStatus, setIsLoading, t }: UseRepositoriesO
     repositories,
     selectedId,
     setSelectedId,
+    setBranch(id: number, branchOrRevision: string) {
+      setRepositories(list => list.map(r => r.id === id ? {...r, branchOrRevision} : r));
+    },
     path,
     setPath,
     selectedRepository,

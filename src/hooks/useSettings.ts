@@ -5,7 +5,7 @@ export type ViewModeSetting = "flat" | "tree";
 
 export type SvnDepth = "infinity" | "immediates" | "files" | "empty";
 
-export type LayoutStyle = "mission" | "flat";
+export type LayoutStyle = "mission" | "flat" | "modern";
 
 export interface AppSettings {
   autoRefresh: boolean;
@@ -21,7 +21,7 @@ const LAYOUT_VERSION_KEY = "gvmt-layout-version";
 const LAYOUT_VERSION = "2";
 
 const VALID_DEPTHS: SvnDepth[] = ["infinity", "immediates", "files", "empty"];
-const VALID_LAYOUTS: LayoutStyle[] = ["mission", "flat"];
+const VALID_LAYOUTS: LayoutStyle[] = ["mission", "flat", "modern"];
 
 function readStoredSettings(): AppSettings {
   const needsLayoutMigration = localStorage.getItem(LAYOUT_VERSION_KEY) !== LAYOUT_VERSION;
@@ -52,7 +52,7 @@ function readStoredSettings(): AppSettings {
   }
 
   if (needsLayoutMigration) {
-    settings = { ...settings, layoutStyle: "mission" };
+    // Never overwrite an explicitly saved layout during version upgrades.
     localStorage.setItem(LAYOUT_VERSION_KEY, LAYOUT_VERSION);
     writeSettings(settings);
   }

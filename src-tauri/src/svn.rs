@@ -65,7 +65,9 @@ pub fn svn_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
         .filter_map(|entry| {
             let status = status::status_kind(&entry.item);
             // normal / ignored / external 之类不是变更
-            if status == "unknown" || entry.path == ".svnignore" {
+            if status == "unknown" || entry.path == ".svnignore"
+                || entry.path.split(['/', '\\']).any(|part| part.eq_ignore_ascii_case(".git"))
+            {
                 return None;
             }
             // SVN 冲突产生的辅助文件 (.mine, .rXXXX)
@@ -81,6 +83,8 @@ pub fn svn_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
                 status: status.to_string(),
                 vcs_type: "svn".to_string(),
                 staged: false,
+                worktree_status: None,
+                original_path: None,
                 is_dir: entry.is_dir,
             })
         })
@@ -328,9 +332,7 @@ pub fn svn_status_kind(status_code: char) -> &'static str {
 }
 
 pub fn svn_file_diff(root_path: &str, relative_path: &str) -> Result<String, String> {
-    let target_path =
-        Path::new(root_path).join(relative_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-    let target = os_str_to_string(target_path.as_os_str());
+    let target = svn_absolute_path(root_path, relative_path)?;
     let diff = run_svn_text(&svn_args(&["diff", &target]), cli::TIMEOUT_READ)?;
     Ok(if diff.trim().is_empty() {
         "当前文件没有可展示的 SVN diff，可能是仅属性变化或文件内容尚未加入版本控制。".to_string()
@@ -343,7 +345,21 @@ pub fn svn_commit_result(
     root_path: &str,
     message: &str,
     files: &[CommitFileRequest],
+    exact_scope: bool,
 ) -> OperationResult {
+    if exact_scope {
+        // A pre-commit script may have changed the SVN working copy since preview.
+        let current = match svn_status_changes(root_path) {
+            Ok(changes) => changes,
+            Err(message) => return failed_operation("commit", "svn", message, false),
+        };
+        if files.iter().any(|file| {
+            !current.iter().any(|item| item.path == file.path && item.status == file.status
+                && !matches!(item.status.as_str(), "missing" | "conflicted" | "unknown"))
+        }) {
+            return failed_operation("commit", "svn", "待提交路径已变化，请刷新并重新预览".into(), false);
+        }
+    }
     // 排除 .svnignore 自身
     let files: Vec<_> = files.iter().filter(|f| f.path != ".svnignore").cloned().collect();
     if files.is_empty() {
@@ -366,6 +382,7 @@ pub fn svn_commit_result(
     }
     for chunk in chunk_arguments(add_paths) {
         let mut args = vec!["add".to_string()];
+        if exact_scope { args.extend(["--depth".into(), "empty".into()]); }
         args.extend(chunk);
         if let Err(error) = run_svn_output(&args, cli::TIMEOUT_WRITE) {
             return failed_operation(
@@ -378,6 +395,7 @@ pub fn svn_commit_result(
     }
 
     let mut commit_args = vec!["commit".to_string(), "-m".to_string(), message.to_string()];
+    if exact_scope { commit_args.extend(["--depth".into(), "empty".into()]); }
     for path in normalized_paths {
         match svn_absolute_path(root_path, &path) {
             Ok(path) => commit_args.push(path),
@@ -389,7 +407,7 @@ pub fn svn_commit_result(
         Ok(output) => success_operation("commit", "svn", "SVN 提交完成", output),
         Err(error) => {
             // E155011: file is out of date — need to update first, then retry
-            if is_svn_out_of_date_error(&error) {
+            if !exact_scope && is_svn_out_of_date_error(&error) {
                 match svn_update_for_commit(root_path) {
                     Ok(update_output) => {
                         let result = run_svn_text(&commit_args, cli::TIMEOUT_WRITE);
@@ -535,12 +553,16 @@ pub fn svn_update_streaming(
     args.push(path.to_string());
 
     let line_emitter = app.clone();
+    let repo_id = repository_id_for_path(app, path);
     let result = run_svn_streaming_for_repository(
         app,
         path,
         &args,
         cli::TIMEOUT_WRITE,
         move |_, line| {
+            if let Some(id) = repo_id {
+                let _ = line_emitter.emit(&format!("svn-update-line-{id}"), line);
+            }
             let _ = line_emitter.emit("svn-update-line", line);
         },
     );
@@ -624,7 +646,12 @@ fn chunk_arguments(paths: Vec<String>) -> Vec<Vec<String>> {
 fn svn_absolute_path(root_path: &str, relative_path: &str) -> Result<String, String> {
     let relative = normalize_relative_path(relative_path)?;
     let joined = Path::new(root_path).join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
-    Ok(os_str_to_string(joined.as_os_str()))
+    // SVN interprets the last @ as a peg revision separator, even for local paths.
+    let mut target = os_str_to_string(joined.as_os_str());
+    if target.contains('@') {
+        target.push('@');
+    }
+    Ok(target)
 }
 
 pub fn is_missing_svn_cli_error(error: &str) -> bool {
@@ -1886,6 +1913,11 @@ pub fn try_cleanup_svn_workdir(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn literal_at_in_working_copy_targets() {
+        assert!(super::svn_absolute_path(".", "a@").unwrap().ends_with("a@@"));
+        assert!(super::svn_absolute_path(".", "notes.md").unwrap().ends_with("notes.md"));
+    }
     use super::*;
 
     #[test]

@@ -315,6 +315,27 @@ function updateToken(json: string, key: string, value: string | number): string 
   }
 }
 
+function LayoutIcon({ layout }: {layout: LayoutStyle}) {
+  return (
+    <svg className="layout-icon" viewBox="0 0 40 30" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="38" height="28" rx="3" stroke="currentColor" strokeWidth="1.4"/>
+      <path d="M1 7H39M8 7V29" stroke="currentColor" strokeWidth="1.2"/>
+      <path d="M4 4H9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+      {layout === "modern" ? <>
+        <path d="M21 7V29M8 21H21" stroke="currentColor" />
+        <path d="M11 11H18M11 15H16M25 12H35M25 16H32M25 20H34" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+        <rect x="10" y="23" width="9" height="4" rx="1" fill="currentColor" opacity=".5"/>
+      </> : layout === "flat" ?
+        <path d="M12 12H35M12 18H35M12 24H30" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/> :
+        <>
+          <rect x="11" y="10" width="11" height="7" rx="1" fill="currentColor" opacity=".5"/>
+          <rect x="25" y="10" width="11" height="7" rx="1" fill="currentColor" opacity=".5"/>
+          <path d="M12 21H35M12 25H27" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+        </>}
+    </svg>
+  );
+}
+
 /* ── component ── */
 
 export function ThemeDialog({ open, onClose, layoutStyle, onLayoutStyleChange, t }: ThemePaneProps) {
@@ -454,6 +475,7 @@ export function ThemeDialog({ open, onClose, layoutStyle, onLayoutStyleChange, t
             {([
               { value: "mission", label: "任务流", hint: "任务卡 + 活动时间线" },
               { value: "flat", label: "极简", hint: "单条工具栏 + 连续卡片" },
+              { value: "modern", label: "现代工作台", hint: "项目总览 + 三栏差异预览" },
             ] as const).map((option) => (
               <button
                 key={option.value}
@@ -462,6 +484,7 @@ export function ThemeDialog({ open, onClose, layoutStyle, onLayoutStyleChange, t
                 aria-pressed={layoutStyle === option.value}
                 onClick={() => onLayoutStyleChange(option.value)}
               >
+                <LayoutIcon layout={option.value} />
                 <strong>{option.label}</strong>
                 <small>{option.hint}</small>
               </button>
@@ -500,32 +523,33 @@ export function ThemeDialog({ open, onClose, layoutStyle, onLayoutStyleChange, t
             <div className="section-title"><span>已保存</span></div>
             <div className="theme-preset-grid">
               {savedThemes.map((theme) => (
-                <button
-                  key={theme.name}
-                  type="button"
-                  className={`theme-preset-card ${theme.json === appliedJson ? "active" : ""}`}
-                  onClick={() => handleSelectSavedTheme(theme)}
-                  title={theme.name}
-                  aria-pressed={theme.json === appliedJson}
-                >
-                  <span
-                    className="theme-preset-swatch"
-                    style={{
-                      background: `linear-gradient(135deg, ${theme.color} 0 55%, ${theme.bgColor} 55% 100%)`,
-                    }}
-                  />
-                  <span className="theme-preset-label">{theme.name}</span>
+                <div className="saved-theme-option" key={theme.name}>
+                  <button
+                    type="button"
+                    className={`theme-preset-card ${theme.json === appliedJson ? "active" : ""}`}
+                    onClick={() => handleSelectSavedTheme(theme)}
+                    title={theme.name}
+                    aria-pressed={theme.json === appliedJson}
+                  >
+                    <span
+                      className="theme-preset-swatch"
+                      style={{
+                        background: `linear-gradient(135deg, ${theme.color} 0 55%, ${theme.bgColor} 55% 100%)`,
+                      }}
+                    />
+                    <span className="theme-preset-label">{theme.name}</span>
+                  </button>
                   <button
                     type="button"
                     className="theme-preset-card-delete"
-                    title="删除"
+                    title="删除" aria-label={"删除主题 " + theme.name}
                     onClick={(e) => handleDeleteSavedTheme(theme.name, e)}
                   >
                     <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M18 6 6 18" /><path d="m6 6 12 12" />
                     </svg>
                   </button>
-                </button>
+                </div>
               ))}
             </div>
           </section>

@@ -10,9 +10,10 @@ interface BranchSwitcherProps {
   repository: Repository | undefined;
   t: Translator;
   onSwitched: (summary: string) => void;
+  onSelectBranch?: (branch: string) => void;
 }
 
-export function BranchSwitcher({ open, onClose, repository, t, onSwitched }: BranchSwitcherProps) {
+export function BranchSwitcher({ open, onClose, repository, t, onSwitched, onSelectBranch }: BranchSwitcherProps) {
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState<string | null>(null);
@@ -30,6 +31,7 @@ export function BranchSwitcher({ open, onClose, repository, t, onSwitched }: Bra
   async function handleSwitch(branch: string) {
     if (!repository) return;
 
+    if (onSelectBranch) { onClose(); onSelectBranch(branch); return; }
     setSwitchingBranch(branch);
     try {
       const result = await switchBranch(repository.id, branch);

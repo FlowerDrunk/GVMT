@@ -5,64 +5,101 @@ use crate::utils::{failed_operation, slice_from_char, success_operation};
 use serde::Serialize;
 use tauri::Emitter;
 
-pub fn git_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
-    let output = run_command(["git", "-C", path, "-c", "core.quotePath=false", "status", "--porcelain=v1"])?;
-    Ok(output
-        .lines()
-        .filter_map(|line| parse_git_status_line(line, path))
-        .collect::<Vec<_>>())
+pub fn require_git_root(root: &str) -> Result<(), String> {
+    let prefix = run_command(["git", "-C", root, "rev-parse", "--show-prefix"])?;
+    if !prefix.is_empty() {
+        return Err("当前目录是 Git 子目录，请将仓库根目录添加到工作台".into());
+    }
+    Ok(())
 }
 
-pub fn parse_git_status_line(line: &str, root_path: &str) -> Option<ChangeItem> {
-    if line.chars().count() < 2 {
-        return None;
-    }
+pub fn git_status_changes(path: &str) -> Result<Vec<ChangeItem>, String> {
+    // Porcelain paths are root-relative. Never interpret them relative to a subdirectory.
+    require_git_root(path)?;
+    let output = run_command(["git", "-C", path, "status", "--porcelain=v1", "-z", "-uall"])?;
+    Ok(parse_git_records(&output, path))
+}
 
+fn parse_git_records(output: &str, root: &str) -> Vec<ChangeItem> {
+    // With -z the destination comes first and filenames are never C-quoted.
+    let mut records = output.split_terminator('\0');
+    let mut changes = Vec::new();
+    while let Some(record) = records.next() {
+        let original = if record.starts_with(['R', 'C']) {
+            records.next().map(str::to_owned)
+        } else {
+            None
+        };
+        if let Some(mut change) = parse_git_status_line(record, root) {
+            change.original_path = original;
+            changes.push(change);
+        }
+    }
+    changes
+}
+
+fn parse_git_status_line(line: &str, root_path: &str) -> Option<ChangeItem> {
     let mut chars = line.chars();
     let index_status = chars.next()?;
     let worktree_status = chars.next()?;
     let status_code = format!("{index_status}{worktree_status}");
-    let raw_path = status_path_after_git_status(line);
+    let path = slice_from_char(line, 3)?.to_string();
 
-    // For renamed files ("R  old -> new"), take the new name
-    let path = raw_path
-        .rsplit(" -> ")
-        .next()
-        .unwrap_or(raw_path)
-        .trim_matches('"')
-        .to_string();
-
-    if path.is_empty() {
+    if path.is_empty() || (status_code == "??" && path.split('/').any(|part| part.eq_ignore_ascii_case(".svn"))) {
         return None;
     }
 
     // 暂存区有变更：索引列不是空格且不是 ?（未跟踪）
-    let staged = index_status != ' ' && index_status != '?';
+    let staged = index_status != ' ' && index_status != '?' && git_status_kind(&status_code) != "conflicted";
+    let worktree_status = (staged && worktree_status != ' ')
+        .then(|| git_status_kind(&format!(" {worktree_status}")).to_string());
 
     let abs = format!("{}/{}", root_path.trim_end_matches('/').trim_end_matches('\\'), path);
 
     Some(ChangeItem {
         path,
-        status: git_status_kind(&status_code).to_string(),
+        status: if staged { git_status_kind(&index_status.to_string()) } else { git_status_kind(&status_code) }.to_string(),
         vcs_type: "git".to_string(),
         staged,
+        worktree_status,
+        original_path: None,
         is_dir: std::path::Path::new(&abs).is_dir(),
     })
 }
 
-pub fn status_path_after_git_status(line: &str) -> &str {
-    let after_status = slice_from_char(line, 2).unwrap_or("").trim_start();
-    if let Some(after_separator) = slice_from_char(line, 3) {
-        let fixed_width = after_separator.trim_start();
-        if fixed_width.is_empty() || fixed_width == after_status {
-            return after_status;
-        }
-        if after_status.ends_with(fixed_width) && after_status.len() == fixed_width.len() + 1 {
-            return after_status;
-        }
-        return fixed_width;
+#[cfg(test)]
+mod modern_tests {
+    use super::*;
+
+    #[test]
+    fn porcelain_preserves_both_rename_paths_and_special_names() {
+        let items = parse_git_records("R  新 名.md\0old.md\0?? note -> item.md\0", ".");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].original_path.as_deref(), Some("old.md"));
+        assert_eq!(items[0].path, "新 名.md");
+        assert_eq!(items[1].path, "note -> item.md");
     }
-    after_status
+
+    #[test]
+    fn partially_staged_files_have_both_versions() {
+        let entry = parse_git_status_line("AM guide.md", ".").unwrap();
+        assert!(entry.staged);
+        assert_eq!(entry.status, "added");
+        assert_eq!(entry.worktree_status.as_deref(), Some("modified"));
+        let entry = parse_git_status_line("MD guide.md", ".").unwrap();
+        assert_eq!(entry.status, "modified");
+        assert_eq!(entry.worktree_status.as_deref(), Some("deleted"));
+    }
+
+    #[test]
+    fn mixed_metadata_and_conflicts_are_not_stage_candidates() {
+        assert!(parse_git_status_line("?? .svn/wc.db", ".").is_none());
+        let entry = parse_git_status_line("UU guide.md", ".").unwrap();
+        assert!(!entry.staged);
+        assert_eq!(entry.status, "conflicted");
+        assert!(set_staging(".", &[".svn/wc.db".into()], true).is_err());
+        assert!(set_staging(".", &[], true).is_err());
+    }
 }
 
 pub fn git_status_kind(status_code: &str) -> &'static str {
@@ -91,6 +128,75 @@ pub fn git_file_diff(root_path: &str, relative_path: &str) -> Result<String, Str
     } else {
         diff
     })
+}
+
+/// Only literal paths may be sent by the file picker. Never let a filename act as a pathspec.
+pub fn set_staging(root: &str, paths: &[String], staged: bool) -> Result<OperationResult, String> {
+    if paths.is_empty() {
+        return Err("请选择 Git 文件".into());
+    }
+    let mut args = vec!["-C".into(), root.to_string(), "--literal-pathspecs".into(),
+        if staged { "add".into() } else { "reset".into() }, "--".into()];
+    for path in paths {
+        let normalized = normalize_relative_path(path)?;
+        if normalized.is_empty() || normalized != *path || normalized.split('/').any(|part| part.eq_ignore_ascii_case(".svn")) {
+            return Err(format!("无效的文件路径 {path}"));
+        }
+        args.push(normalized);
+    }
+    if staged {
+        require_git_root(root)?;
+    } else {
+        // Reset the old name as well, otherwise Git keeps a staged deletion.
+        for change in git_status_changes(root)? {
+            if change.status == "renamed" && paths.contains(&change.path) {
+                if let Some(old) = change.original_path {
+                    if normalize_relative_path(&old)? != old || old.split('/').any(|p| p.eq_ignore_ascii_case(".svn")) {
+                        return Err(format!("无效的源文件路径 {old}"));
+                    }
+                    args.push(old);
+                }
+            }
+        }
+    }
+    let output = run_command_args("git", &args)?;
+    let (op, label) = if staged { ("stage", "已暂存") } else { ("unstage", "已取消暂存") };
+    Ok(success_operation(op, "git", label, output))
+}
+
+pub fn index_tree(root: &str) -> Result<String, String> {
+    require_git_root(root)?;
+    let tree = run_command(["git", "-C", root, "write-tree"])?;
+    let branch = run_command(["git", "-C", root, "symbolic-ref", "--quiet", "HEAD"]).unwrap_or_default();
+    let head = run_command(["git", "-C", root, "rev-parse", "--verify", "HEAD"]).unwrap_or_default();
+    Ok(format!("{branch}\n{head}\n{tree}"))
+}
+
+pub fn validate_index(root: &str, tree: &str, files: &[CommitFileRequest]) -> Result<(), String> {
+    let mut expected = normalized_commit_paths(files)?;
+    let mut staged: Vec<_> = git_status_changes(root)?.into_iter()
+        .filter(|item| item.staged).map(|item| item.path).collect();
+    expected.sort();
+    staged.sort();
+    if expected != staged || index_tree(root)? != tree {
+        return Err("暂存区已变化，请刷新并重新预览提交范围".into());
+    }
+    Ok(())
+}
+
+pub fn commit_index(root: &str, message: &str, tree: &str, files: &[CommitFileRequest]) -> Result<OperationResult, String> {
+    // Hooks may have changed the index since preview. A path-limited commit would
+    // take working-tree content, including unstaged edits to the same file.
+    validate_index(root, tree, files)?;
+    let output = run_command(["git", "-C", root, "commit", "-m", message])?;
+    Ok(success_operation("commit", "git", "Git 提交完成", output))
+}
+
+pub fn tracking_counts(root: &str) -> (Option<u64>, Option<u64>) {
+    let counts = run_command(["git", "-C", root, "rev-list", "--left-right", "--count", "HEAD...@{u}"])
+        .unwrap_or_default();
+    let mut values = counts.split_whitespace().map(|s| s.parse::<u64>().ok());
+    (values.next().flatten(), values.next().flatten())
 }
 
 pub fn git_commit_results(
@@ -500,16 +606,13 @@ pub fn git_has_remote_updates(path: &str) -> Result<bool, String> {
         return Ok(false); // detached HEAD, can't compare
     }
 
-    let remote_ref = match run_command_args("git", &[
+    let remote_ref = run_command_args("git", &[
         "-C".into(),
         path.to_string(),
         "ls-remote".into(),
         "origin".into(),
         format!("refs/heads/{branch}"),
-    ]) {
-        Ok(output) => output,
-        Err(_) => return Ok(false),
-    };
+    ])?;
 
     let remote_sha = remote_ref.split_whitespace().next().unwrap_or("");
     if remote_sha.is_empty() || remote_sha == local_head {

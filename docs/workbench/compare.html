@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HuiStack · 界面对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--paper:light-dark(#f5f5f6,#191a1e);--ink:light-dark(#1c1e23,#ebebee);--sub:light-dark(#646772,#acafb9);--pane:light-dark(white,#2b2d33);--line:light-dark(#dedfe3,#383b43)}
+body{background:var(--paper);color:var(--ink);margin:0;font:14px/1.5 "Segoe UI Variable","Microsoft YaHei UI",sans-serif}
+main{max-width:1580px;margin:auto;padding:18px clamp(14px,3vw,48px)}
+header,nav,.group,.note{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{margin-bottom:16px}
+header img{width:25px}
+b{font-size:16px;letter-spacing:-.2px}
+header span{color:var(--sub);font-size:13px}
+a{color:var(--sub);text-decoration:none;font-size:13px}a:hover{text-decoration:underline}
+header a{margin-left:auto}
+nav{justify-content:space-between;margin-bottom:14px}
+.group{gap:2px}
+button{border:0;border-radius:6px;color:var(--sub);font:inherit;font-size:13px;background:none;padding:6px 11px;cursor:pointer}
+button[aria-pressed=true]{color:var(--ink);background:var(--pane);box-shadow:0 1px 3px #0001,0 0 0 1px var(--line);font-weight:600}
+button:hover{color:var(--ink)}
+button:focus-visible{outline:2px solid #7988dd}
+#frame{display:block;cursor:zoom-in;width:100%;height:calc(100dvh - 184px);min-height:280px;}
+#frame img{display:block;width:100%;height:100%;object-fit:contain}
+.note{justify-content:center;text-align:center;color:var(--sub);margin:16px auto 0;font-size:13px}
+.note strong{color:var(--ink);font-weight:600}
+@media(max-width:760px){main{padding:14px 8px}button{padding:5px 7px}#frame{height:auto}.note{font-size:12px}}
+</style>
+<main><header><img src="../../src-tauri/icons/128x128.png" alt=""><b>HuiStack</b><span>桌面实测 · ← → 切页面 · ↑ ↓ 切版本</span><a href="references.html">设计参考 ↗</a></header>
+<nav><div class="group" id="pages"></div><div class="group" id="versions"></div></nav>
+<a id="frame" title="打开原图" target="_blank" rel="noopener"><img alt="" id="photo"></a>
+<div class="note" aria-live="polite"><strong id="scope"></strong><span id="context"></span></div>
+</main>
+<script>
+const rows=[
+ ["工作台","项目名、仓库名和分支分层排版，非零状态用颜色提示。",["before","iteration-1-home","iteration-2-home","native-home"]],
+ ["文件 Diff","行号和代码使用等宽字体，12000 与 30000 等改动值单独高亮。",["before-diff","iteration-1-diff","iteration-2-diff","native-diff"]],
+ ["提交预览","确认暂存区的文件范围，提交与推送分开。",["before-commit",null,"iteration-2-preview","native-preview"]],
+ ["SVN","仅勾选待提交的工作副本路径。",[null,null,null,"native-svn"]],
+ ["历史","用上下键切换提交，右栏显示详情。",[null,null,"iteration-2-history","native-history"]],
+ ["质量检查","在临时工作副本执行 Git 工作区检查。",[null,null,null,"native-quality"]],
+ ["任务中心","两个仓库快进更新，在其他仓库浏览文件。",[null,null,null,"native-batch-result"]],
+ ["深色","深灰底色，增删行采用柔和的绿色与红色。",[null,null,"iteration-2-dark","dark"]],
+ ["自定义主题","沿用期刊主题的字体和色板。",[null,null,null,"custom"]],
+ ["外观","在主题设置中选择布局。",[null,null,null,"layout-picker"]],
+ ["窄屏","853 × 480 视口，1.5 倍设备像素比。",[null,null,null,"scaled"]]
+];
+const versions=["原布局","第一版","字体调整前","当前版本"];
+const latest=versions.length-1;
+const $=id=>document.getElementById(id);
+let index=location.hash==="#diff"?1:0,mode=latest;
+function make(id,value,selected,click){
+const b=document.createElement("button");b.textContent=value;b.setAttribute("aria-pressed",String(selected));b.onclick=click;$(id).appendChild(b);
+}
+function render(){
+ const [label,note,imgs]=rows[index];
+ if(!imgs[mode])mode=latest;
+ const focused=document.activeElement.parentElement?.id;
+ $("pages").replaceChildren();$("versions").replaceChildren();
+ rows.forEach((r,i)=>make("pages",r[0],index===i,()=>{index=i;render();}));
+ if(imgs.filter(Boolean).length>1)versions.forEach((v,i)=>{if(imgs[i])make("versions",v,mode===i,()=>{mode=i;render();})});
+ if(focused==="pages"||focused==="versions")($(focused).querySelector('[aria-pressed="true"]')||$("pages").querySelector('[aria-pressed="true"]')).focus();
+ const path=imgs[mode]+".png";
+ $("photo").src=path;$("photo").alt=label+" · "+versions[mode];$("frame").href=path;
+ $("scope").textContent=label+" · "+versions[mode];
+ $("context").textContent=["改造前独立构建的极简布局。","合并导航、简化界面前的第一版工作台。","上一版的字体、灰阶和状态颜色。",note][mode];
+}
+addEventListener("keydown",event=>{
+ if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
+   event.preventDefault();index=(index+rows.length+(event.key==="ArrowLeft"?-1:1))%rows.length;render();
+ }
+ if(event.key==="ArrowUp"||event.key==="ArrowDown"){
+   event.preventDefault();
+   do{mode=(mode+versions.length+(event.key==="ArrowUp"?-1:1))%versions.length}while(!rows[index][2][mode]);
+   render();
+ }
+});
+render();
+</script>
+</html>

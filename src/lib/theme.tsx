@@ -584,11 +584,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       }
 
       const normalizedJson = json.trim();
-      if (normalizedJson) {
-        localStorage.setItem(CUSTOM_THEME_STORAGE_KEY, normalizedJson);
-      } else {
-        localStorage.removeItem(CUSTOM_THEME_STORAGE_KEY);
-      }
+      // Absence means first launch (Forest). An empty string is the user's explicit default.
+      localStorage.setItem(CUSTOM_THEME_STORAGE_KEY, normalizedJson);
 
       setCustomThemeJsonState(normalizedJson);
       setCustomThemeValidation(validation);
@@ -600,7 +597,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetCustomTheme = useCallback(() => {
-    localStorage.removeItem(CUSTOM_THEME_STORAGE_KEY);
+    localStorage.setItem(CUSTOM_THEME_STORAGE_KEY, "");
     setCustomThemeJsonState("");
     setCustomThemeValidation({ config: null, error: null });
     applyThemeAttributes(mode, null);
@@ -639,25 +636,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [font, mode, customThemeJson]);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-    const frame = window.requestAnimationFrame(() => {
-      const computed = getComputedStyle(document.documentElement);
-      const fallbackCaption = resolved === "dark" ? "#18181b" : "#faf7f2";
-      const fallbackText = resolved === "dark" ? "#f4f4f5" : "#23211e";
-      const caption = toTitlebarHex(computed.getPropertyValue("--body-bg"), fallbackCaption);
-      const text = toTitlebarHex(computed.getPropertyValue("--text"), fallbackText);
-      const border = toTitlebarHex(computed.getPropertyValue("--line-strong"), caption);
-      void invoke("set_native_titlebar_theme", {
-        dark: resolved === "dark",
-        captionColor: caption,
-        textColor: text,
-        borderColor: border,
-      }).catch(() => {});
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [customThemeJson, mode, resolved]);
-
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
@@ -683,4 +661,27 @@ export function useTheme(): ThemeContextValue {
     throw new Error("useTheme must be used within a ThemeProvider");
   }
   return context;
+}
+
+// Run after the active layout (including any lazy-loaded CSS) mounts.
+export function useNativeTitlebar() {
+  const { customThemeJson, mode, resolved } = useTheme();
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const computed = getComputedStyle(document.documentElement);
+      const fallbackCaption = resolved === "dark" ? "#18181b" : "#faf7f2";
+      const fallbackText = resolved === "dark" ? "#f4f4f5" : "#23211e";
+      const caption = toTitlebarHex(computed.getPropertyValue("--body-bg"), fallbackCaption);
+      const text = toTitlebarHex(computed.getPropertyValue("--text"), fallbackText);
+      const border = toTitlebarHex(computed.getPropertyValue("--line-strong"), caption);
+      void invoke("set_native_titlebar_theme", {
+        dark: resolved === "dark",
+        captionColor: caption,
+        textColor: text,
+        borderColor: border,
+      }).catch(() => {});
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [customThemeJson, mode, resolved]);
 }

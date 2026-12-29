@@ -4,7 +4,25 @@ HuiStack（汇栈）是一个基于 **Tauri v2 + React + TypeScript** 的桌面 
 
 ## 界面预览
 
-> 截图由 Playwright 使用模拟数据生成，不包含真实仓库信息。
+### 现代工作台（可选）
+
+已有用户会沿用原布局。想试用现代工作台，可在左下角选择 **主题 → 界面布局 → 现代工作台**，也可在同一位置切回任务流或极简布局。
+
+在工作台点击某个仓库的 **本地变更** 数字，选中文件即可在右侧查看 Diff。用 `↑` 和 `↓` 切换文件，提交信息可以留在下方继续编辑。
+
+![现代工作台的仓库树、变更列表、提交草稿和 Git 差异预览](docs/workbench/native-diff.png)
+
+- **Git** 先暂存需要提交的变更。勾选文件可批量暂存或取消暂存。提交包含整个暂存区，推送需要单独操作。
+- **SVN** 只勾选要提交的路径，确认后直接提交到 SVN 服务器。
+- **混合仓库** 先切换到 Git 或 SVN，再分别预览和确认。草稿按仓库和提交目标分别保存。
+
+按 `Ctrl+K` 查找仓库或常用命令，按 `F5` 刷新当前页面。在提交信息框按 `Ctrl+Enter` 打开提交预览。核对文件清单后再确认，或按 `Esc` 返回编辑。
+
+上图由 Playwright 在 Tauri 桌面窗口中截取，使用本地临时工作副本。[查看操作路径对比、截图和测试报告](docs/workbench/README.md)
+
+### 任务流与极简布局
+
+> 下表截图由 Playwright 使用模拟数据生成，不包含真实仓库信息。
 
 | 任务流布局 | 极简布局 |
 | :---: | :---: |
@@ -28,11 +46,11 @@ HuiStack（汇栈）是一个基于 **Tauri v2 + React + TypeScript** 的桌面 
 ### 提交流程
 - 文件选择、提交信息编辑
 - SVN 自动 `add` 未跟踪文件
-- 提交失败自动重试（out-of-date 时先 update 再提交）
-- Git 提交后可选 push
+- 任务流和极简布局下，SVN 遇到 out-of-date 时自动更新后重试，Git 可选提交后推送
+- 现代工作台遇到 SVN 版本过期时保留草稿，手动更新后重新核对提交范围
 
 ### 更新与同步
-- **更新**（Git fetch / SVN update）— 支持流式输出
+- **获取远端**（`git fetch --prune`）和 **更新**（`git pull --ff-only` / `svn update`）
 - **重置**（SVN `cleanup` → `revert` → `update`）— 弹窗提示风险并二次确认
 - **远端检测** — 定时检测 SVN 最新 revision 或 Git 最新 commit hash，弹窗提醒
 - 克隆仓库（SVN checkout 流式进度）
@@ -104,6 +122,7 @@ src/                      # React 前端
 ├── components/
 │   ├── dialogs/          # 弹窗组件（提交、设置、忽略等）
 │   ├── layout/           # 布局组件（命令栏、活动栏）
+│   ├── modern/           # 现代工作台（项目总览、仓库视图、任务中心）
 │   ├── panels/           # 面板组件（文件树、变更列表、状态摘要）
 │   ├── shared/           # 共享组件（Modal、TreeView、Badge）
 │   ├── ui/               # 基础 UI 组件（Button、Switch 等）
